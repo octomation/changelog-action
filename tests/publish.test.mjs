@@ -217,7 +217,7 @@ test('an emoji the schema would refuse is dropped with a warning, and spaces col
 })
 
 test('an unknown kind is a usage error', async () => {
-  await assert.rejects(run(world(), { kind: 'library' }).result, (err) => err.constructor.name === 'UsageError')
+  await assert.rejects(run(world(), { kind: 'plugin' }).result, (err) => err.constructor.name === 'UsageError')
 })
 
 test('the gate never logs the registry', async () => {

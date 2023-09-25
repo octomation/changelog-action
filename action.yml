@@ -41,7 +41,7 @@ inputs:
     default: docs/public/thumb.png
   kind:
     description: >-
-      The kind of the project: cli, app, action, service, research, catalog,
+      The kind of the project: cli, app, action, service, library, research, catalog,
       template or site. action for a repository named *-action, else none.
     required: false
   notes-url:

@@ -14,7 +14,7 @@ import {
 } from './record.mjs'
 
 export const ATTEMPTS = 5
-export const KINDS = ['cli', 'app', 'action', 'service', 'research', 'catalog', 'template', 'site']
+export const KINDS = ['cli', 'app', 'action', 'service', 'library', 'research', 'catalog', 'template', 'site']
 export const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

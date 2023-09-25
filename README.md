@@ -48,7 +48,7 @@ To announce a tag later, for example one released before the job existed, dispat
 | `source-tag` | `github.ref_name` | The release tag, `vX.Y.Z`. |
 | `note` | `docs/content/changelog/{tag}.md` | The release note at the tag. |
 | `thumb` | `docs/public/thumb.png` | The picture at the tag; empty for none. |
-| `kind` | `action` for `*-action`, else none | `cli`, `app`, `action`, `service`, `research`, `catalog`, `template` or `site`. |
+| `kind` | `action` for `*-action`, else none | `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. |
 | `notes-url` | none | Where the project's own site shows the release note, https; `{tag}` stands for the tag. |
 | `github-token` | `github.token` | Reads the project's repository and release. |
 | `dry-run` | `false` | Builds, checks and logs the record without writing it. |
@@ -103,7 +103,7 @@ The action reads all of this from the project at the tag. A project agent that s
 ## 🏠 What a changelog repository provides
 
 - **A branch `main`** that the action commits to. A push to it deploys whatever the repository serves.
-- **The schema.** Records follow `schema/changelog.cue` of the action version the repository pins. The repository vets every record with the definition of its type and checks what CUE cannot see:
+- **The schema.** Records follow `schema/changelog.cue` of the action version the repository pins. One way to pin it is an npm dependency on a tag, `"changelog-action": "github:octomation/changelog-action#vX.Y.Z"`, which installs `schema/` alone and which Dependabot bumps; the lockfile holds the commit. The repository vets every record with the definition of its type and checks what CUE cannot see:
   - the directory name matches the record;
   - one project name belongs to one repository id;
   - a record whose publisher is not `manual` is admitted by `PUB_CHANGELOG`.

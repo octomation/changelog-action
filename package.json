@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "description": "Publishes the announcement of a release",
+  "files": [
+    "schema/"
+  ],
   "license": "MIT",
   "type": "module",
   "engines": {

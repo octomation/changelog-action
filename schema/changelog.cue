@@ -102,7 +102,7 @@ _common: {
 	kind: #Kind | null
 }
 
-#Kind: "cli" | "app" | "action" | "service" | "research" | "catalog" | "template" | "site"
+#Kind: "cli" | "app" | "action" | "service" | "library" | "research" | "catalog" | "template" | "site"
 
 #Tag: =~"^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
 

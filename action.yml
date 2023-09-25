@@ -1,0 +1,75 @@
+name: Changelog announcement
+description: >-
+  Publishes the announcement of a stable release to a changelog repository:
+  one record changelog/<date>-<project>-<tag>/index.json, with the release's
+  picture next to it, built from the project at the tag (the slogan from the
+  heading of the release note, its description, the card from the
+  repository's description on GitHub), checked against the action's schema
+  and committed once the changelog repository admits the project. Run it from
+  the release workflow after the release is published.
+author: OctoLab
+
+branding:
+  icon: radio
+  color: purple
+
+inputs:
+  token:
+    description: >-
+      Token with contents write access to the changelog repository; it also
+      reads the organization variable PUB_CHANGELOG that admits projects to it.
+    required: true
+  catalog-repository:
+    description: The changelog repository to publish into, owner/name.
+    required: true
+  project:
+    description: >-
+      The project's name in the changelog repository, kebab-case. The
+      repository name by default.
+    required: false
+  source-tag:
+    description: The release tag, vX.Y.Z; the release must be published on GitHub.
+    required: false
+    default: ${{ github.ref_name }}
+  note:
+    description: The release note at the tag; {tag} stands for the tag.
+    required: false
+    default: docs/content/changelog/{tag}.md
+  thumb:
+    description: The picture of the project at the tag, PNG of 2400x1260 or 1200x630, at most 2 MiB; empty for none.
+    required: false
+    default: docs/public/thumb.png
+  kind:
+    description: >-
+      The kind of the project: cli, app, action, service, research, catalog,
+      template or site. action for a repository named *-action, else none.
+    required: false
+  notes-url:
+    description: Where the project's own site shows the release note, https; {tag} stands for the tag.
+    required: false
+  github-token:
+    description: Token that reads the project's repository and release; the workflow's own token by default.
+    required: false
+    default: ${{ github.token }}
+  dry-run:
+    description: Build, check and log the record without writing it.
+    required: false
+    default: 'false'
+
+outputs:
+  decision:
+    description: >-
+      What the run did: publish (wrote the record), unchanged (the changelog
+      repository announces the release already), skip (a prerelease).
+  changed:
+    description: Whether this run wrote a commit.
+  commit:
+    description: A commit of the changelog repository that holds the record, the head of main when it was there already; empty in a dry run or a skip.
+  path:
+    description: The path of the record in the changelog repository.
+  project:
+    description: The project's name in the changelog repository.
+
+runs:
+  using: node24
+  main: scripts/action.mjs

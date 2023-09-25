@@ -1,0 +1,94 @@
+# Agent guide
+
+This repository is a publisher of release announcements. A project's release workflow calls the action after a stable release. The action writes one record of the release, `changelog/<date>-<project>-<tag>/index.json` with the project's picture, into the changelog repository the caller names. That repository builds its feed from the records. The action owns the record format, `schema/changelog.cue`. Read this before changing anything.
+
+## Layout
+
+```text
+action.yml              node24 action: the inputs and outputs of an announcement
+scripts/action.mjs      the entry point: inputs, outputs, step summary
+scripts/publish.mjs     the publication through the GitHub API: release checks, gate, record, commit
+scripts/note.mjs        what a project provides: the release note, the picture, the card
+scripts/record.mjs      the record, its path and its canonical bytes
+scripts/gate.mjs        PUB_CHANGELOG: parsing, decisions, the command that admits a project
+scripts/cue.mjs         cue v0.18.0, downloaded and checked by sha256, and the vet of a record
+scripts/release-note.mjs  cd's check of this repository's own note and picture, and the release title and body
+scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
+schema/changelog.cue    the contract: the record of a release, a milestone, a revival
+tests/                  unit tests and the publication against an in-memory GitHub
+docs/content/changelog/ the release notes, also the bodies of the GitHub releases
+docs/public/thumb.png   the picture of the project, rendered from docs/scripts/thumb.html
+```
+
+There are no npm dependencies and no build. Node 22 or later locally, with cue v0.18.0 on `PATH`; if it is missing, the tests download it like the action does.
+
+## Checks
+
+```sh
+npm test
+actionlint
+```
+
+`ci` runs actionlint and the tests on Linux and macOS on pushes to `main`, on pull requests, and monthly. `cd` runs all of `ci` on a version tag, publishes the release, and then announces it with the action itself (`uses: ./`).
+
+Workflow rules:
+- `permissions: contents: read` at the top, wider only on the job that needs it;
+- actions and Node.js pinned to exact versions;
+- `persist-credentials: false` on every checkout;
+- no `${{ }}` inside `run:`.
+
+## The contract
+
+`schema/changelog.cue` is the contract with every changelog repository and with every project.
+
+- A change that a changelog repository must follow is a new minor version before 1.0. Examples: a new required field, a narrower rule, a new type.
+- `README.md` holds the project's side ("What a project provides") and the repository's side ("What a changelog repository provides"). Change them together with the schema and the code.
+- The record's bytes are canonical: two runs of one release must write the same bytes, which a test keeps. A change of the key order or of escaping rewrites nothing that is already published, but it makes a rerun warn.
+
+Privacy: a changelog repository may be private. The log of the public job carries only:
+- the record, which comes from the public project;
+- the decision, with the path of this project's record and the commit id;
+- the errors of `cue vet`.
+
+Never log the registry, the rest of the tree under `changelog/`, or a response body of the changelog repository's API. Its client is opaque (`client(token, { opaque: true })`): its errors carry the method, the path and the status only. The gate's messages are fixed strings.
+
+## A changelog repository refused the announcement
+
+The message ends with the command that admits the project to `PUB_CHANGELOG`. It needs an owner of the changelog repository's organization, using their own `gh`. Print it, and run it only with the owner's OK in the conversation. Then rerun the failed job and nothing else: `gh run rerun <run-id> --failed`.
+
+## Versions
+
+A release is a signed tag `vX.Y.Z`, never moved or deleted. There is no floating major tag. The series starts at `v0.1.0`; 1.0.0 is a separate decision.
+
+| Change | Before 1.0 | After 1.0 |
+|:--|:--|:--|
+| a fix inside; callers change nothing | patch | patch |
+| something new; existing calls work as before | patch | minor |
+| callers or changelog repositories must change, or a release that passed before is now refused | minor | major |
+
+`version` in `package.json` is the action's version, and the `publisher` of its records, whatever ref a workflow pins. `cd` refuses a tag that differs from it.
+
+## Releasing
+
+Immutable releases are on: once a release is published, its tag can't be moved or deleted.
+
+1. `ci` is green on `main`.
+2. Write `docs/content/changelog/vX.Y.Z.md`.
+   - Front matter `title` and `description`, then the heading `# vX.Y.Z — Slogan.` (slogan at most 48 characters), then what changes for the callers.
+   - The announcement takes its slogan and description from this file.
+   - Set `version` in `package.json`, update the version label in `docs/scripts/thumb.html`, and re-render `docs/public/thumb.png` (2400×1260): `PLAYWRIGHT_CHANNEL=chrome node docs/scripts/thumb.mjs`.
+3. Write the tag annotation to a file outside the repository, following the previous tag.
+4. Tag, then push the note's commit together with the tag:
+
+   ```sh
+   git tag -s vX.Y.Z -F "$annotation"
+   git tag -v vX.Y.Z
+   git push --atomic origin main vX.Y.Z
+   ```
+
+   `cd` runs all of `ci` on the tag, then checks the tag. It runs `scripts/release-note.mjs` with the action's own parser: the note and the picture must pass what the action asks of a project, and their record must pass the schema, so an announcement that would be refused never gets a release. `npm test` runs the same check on the newest note, so `ci` on `main` catches it before the tag. Then `cd` publishes the release with the note's heading as the title, and announces it.
+5. `cd` is green, and the record is in the changelog repository.
+
+If the announcement fails after the release is out, there are two ways to retry:
+- rerun its job: `gh run rerun <run-id> --failed`;
+- dispatch `cd` with the tag: `gh workflow run cd.yml -f tag=vX.Y.Z`. The announcement then runs the code of `main`, so a bug of the action at the tag never needs the tag moved. `-f dry-run=true` builds and checks the record without writing it.

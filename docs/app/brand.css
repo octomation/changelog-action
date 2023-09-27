@@ -1,0 +1,23 @@
+/*
+ * changelog-action brand, loaded after globals.css, which is kept
+ * byte-identical to octopot/indexit. Only the tokens differ: a cool paper,
+ * a dark indigo ink and a violet accent (the action's branding is purple,
+ * the repository's emoji a megaphone, and the picture public/thumb.png is
+ * violet on the same paper), with a little rose for what goes out.
+ *
+ * Both blocks restate every token they change: :root and .dark have the same
+ * specificity, so a :root rule here would also win over the dark theme.
+ * Contrast (WCAG): accent 6.4:1 on paper, 6.0:1 on wash; muted 6.1:1 on paper,
+ * 5.7:1 on wash; rose 5.9:1 on paper. In the dark: accent 8.7:1 on paper,
+ * 7.9:1 on wash; muted 8.2:1 and 7.4:1; rose 9.5:1 on paper.
+ */
+:root {
+  --paper: #f8f8fc; --ink: #1b1d33; --muted: #585d78; --line: #e1e2ee;
+  --accent: #5b3fd1; --wash: #efeff8; --card: #ffffff; --rose: #a8326e;
+}
+.dark {
+  --paper: #12131c; --ink: #ecebf5; --muted: #a9abc4; --line: #2e3044;
+  --accent: #b7a6ff; --wash: #1c1d2b; --card: #171826; --rose: #f0a3c8;
+}
+::selection { background: #ddd5ff; color: #1b1d33; }
+.terminal-body pre > span { color: #c9b8ff; }

@@ -16,20 +16,26 @@ scripts/release-note.mjs  cd's check of this repository's own note and picture, 
 scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
 schema/changelog.cue    the contract: the record of a release, a milestone, a revival
 tests/                  unit tests and the publication against an in-memory GitHub
+docs/                   the site at changelog-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/ the release notes, also the bodies of the GitHub releases
 docs/public/thumb.png   the picture of the project, rendered from docs/scripts/thumb.html
+.github/scripts/pages.mjs  the Pages guardrails of cd.docs and doctor
+.github/settings.json   the Pages domain, with HTTPS enforced
 ```
 
-There are no npm dependencies and no build. Node 22 or later locally, with cue v0.18.0 on `PATH`; if it is missing, the tests download it like the action does.
+The action has no npm dependencies and no build. The site in `docs/` has dependencies of its own, in `docs/package.json`; the action never loads them. Node 22 or later locally, with cue v0.18.0 on `PATH`; if it is missing, the tests download it like the action does.
 
 ## Checks
 
 ```sh
 npm test
 actionlint
+(cd docs && npm ci && TARGET=static SITE_URL=https://changelog-action.octolab.org/ npm run build)
 ```
 
 `ci` runs actionlint and the tests on Linux on pushes to `main`, on pull requests, and monthly. `cd` runs all of `ci` on a version tag, publishes the release, and then announces it with the action itself (`uses: ./`).
+
+`cd.docs` builds the site on every change to `docs/`, and on `main` deploys it to GitHub Pages at `changelog-action.octolab.org`. Before the build it checks that Pages serves the domain of `.github/settings.json` with Enforce HTTPS on; after the deploy, that the site serves its pages and assets and that `http://` and the default `octomation.github.io/changelog-action/` redirect to it. `doctor` repeats both checks daily, since a change in Settings → Pages triggers nothing. Dependabot proposes updates of the actions and of the site's npm packages in `docs/` weekly, on Monday.
 
 Workflow rules:
 - `permissions: contents: read` at the top, wider only on the job that needs it;
@@ -77,6 +83,7 @@ Immutable releases are on: once a release is published, its tag can't be moved o
    - Front matter `title` and `description`, then the heading `# vX.Y.Z — Slogan.` (slogan at most 48 characters), then what changes for the callers.
    - The announcement takes its slogan and description from this file.
    - Set `version` in `package.json`, update the version label in `docs/scripts/thumb.html`, and re-render `docs/public/thumb.png` (2400×1260): `PLAYWRIGHT_CHANNEL=chrome node docs/scripts/thumb.mjs`.
+   - Bring the site along: the note's label in `docs/content/changelog/_meta.js`, a card on top of `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), and every pin of the previous version; only old notes and changelog cards may keep it: `grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components`. Pages that describe a changed input, output, decision or message change with it; run the docs build of the Checks.
 3. Write the tag annotation to a file outside the repository, following the previous tag.
 4. Tag, then push the note's commit together with the tag:
 

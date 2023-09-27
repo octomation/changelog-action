@@ -166,6 +166,7 @@ jobs:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: octopot/kamil.samigullin.info
           source-tag: ${{ inputs.tag || github.ref_name }}
+          notes-url: https://changelog-action.octolab.org/changelog/{tag}/
           dry-run: ${{ inputs.dry-run || false }}
 
   notify:

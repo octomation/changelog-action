@@ -29,7 +29,7 @@ npm test
 actionlint
 ```
 
-`ci` runs actionlint and the tests on Linux and macOS on pushes to `main`, on pull requests, and monthly. `cd` runs all of `ci` on a version tag, publishes the release, and then announces it with the action itself (`uses: ./`).
+`ci` runs actionlint and the tests on Linux on pushes to `main`, on pull requests, and monthly. `cd` runs all of `ci` on a version tag, publishes the release, and then announces it with the action itself (`uses: ./`).
 
 Workflow rules:
 - `permissions: contents: read` at the top, wider only on the job that needs it;

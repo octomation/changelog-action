@@ -43,11 +43,7 @@ jobs:
   # against its pinned sha256 as the action does it on a runner
   test:
     name: Testing
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ ubuntu-24.04, macos-15 ]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout the repository

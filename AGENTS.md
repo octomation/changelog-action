@@ -37,6 +37,8 @@ actionlint
 
 `cd.docs` builds the site on every change to `docs/`, and on `main` deploys it to GitHub Pages at `changelog-action.octolab.org`. Before the build it checks that Pages serves the domain of `.github/settings.json` with Enforce HTTPS on; after the deploy, that the site serves its pages and assets and that `http://` and the default `octomation.github.io/changelog-action/` redirect to it. `doctor` repeats both checks daily, since a change in Settings → Pages triggers nothing. Dependabot proposes updates of the actions and of the site's npm packages in `docs/` weekly, on Monday.
 
+Maintenance runs on schedule: `cleanup.stale` marks and closes inactive issues and pull requests daily (`status: pending` exempts one), and `cleanup.runs` deletes completed workflow runs monthly.
+
 Workflow rules:
 - `permissions: contents: read` at the top, wider only on the job that needs it;
 - actions and Node.js pinned to exact versions;

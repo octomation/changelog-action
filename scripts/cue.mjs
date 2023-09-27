@@ -5,7 +5,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,11 +56,19 @@ export async function ensureCue({ env = process.env, fetcher = fetch } = {}) {
   const bytes = Buffer.from(await res.arrayBuffer())
   const sum = createHash('sha256').update(bytes).digest('hex')
   if (sum !== CUE_SHA256[p]) throw new RefusedError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`)
+  // processes that download at once (the test files run in parallel) each
+  // unpack into their own directory; the binary appears at bin only whole,
+  // by an atomic rename, so no one runs a file another is still writing
   mkdirSync(dir, { recursive: true })
-  const archive = join(dir, name)
-  writeFileSync(archive, bytes)
-  execFileSync('tar', ['-xzf', archive, '-C', dir, 'cue'])
-  rmSync(archive)
+  const own = mkdtempSync(join(dir, 'download-'))
+  try {
+    const archive = join(own, name)
+    writeFileSync(archive, bytes)
+    execFileSync('tar', ['-xzf', archive, '-C', own, 'cue'])
+    renameSync(join(own, 'cue'), bin)
+  } finally {
+    rmSync(own, { recursive: true, force: true })
+  }
   return bin
 }
 

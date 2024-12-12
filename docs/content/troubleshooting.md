@@ -12,18 +12,18 @@ A refusal is one `::error::` line, and the step exits 1; a usage error exits 2. 
 ### The changelog repository does not admit the project
 
 ```text
-acme/changelog does not admit tool from acme/tool. The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh variable set PUB_CHANGELOG --org acme --visibility selected --repos changelog --body "$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
+acme/changelog does not admit tool from acme/tool. The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
 ```
 
-`PUB_CHANGELOG` has no entry for the project. The owner of the changelog repository's organization runs the printed command with their own `gh`: it adds the project and reads the variable back to confirm the entry survived a concurrent edit. Then rerun the failed job.
+`PUB_CHANGELOG` has no entry for the project. The owner of the changelog repository's organization runs the printed command with their own `gh`: it adds the project, writes the value back with `PATCH`, which leaves the repositories the variable is shared with as they are, and reads the variable back to confirm the entry survived a concurrent edit. Then rerun the failed job.
 
 ### No PUB_CHANGELOG
 
 ```text
-acme/changelog has no PUB_CHANGELOG shared with it, so it admits no project. The owner of acme creates it with the first project: id="$(gh api repos/acme/tool -q .id)" && v='{}' && …
+acme/changelog has no PUB_CHANGELOG shared with it, so it admits no project. If acme has PUB_CHANGELOG, its owner shares it with the changelog repository: gh api -X PUT orgs/acme/actions/variables/PUB_CHANGELOG/repositories/$(gh api repos/acme/changelog -q .id). If it has none, the owner creates it with the first project: id="$(gh api repos/acme/tool -q .id)" && cid="$(gh api repos/acme/changelog -q .id)" && v="$(jq -cn --arg p tool --argjson id "$id" '{($p): $id}')" && gh api -X POST orgs/acme/actions/variables -f name=PUB_CHANGELOG -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
 ```
 
-The organization has no such variable, or it is not shared with the changelog repository. The printed command creates it with this project.
+The organization has no such variable, or it is not shared with the changelog repository. If it exists, the first command shares it with the changelog repository too, leaving the others it is shared with; then rerun the job, and if the project is not in it yet, the next refusal prints the command that adds it. GitHub refuses the first command with 409 for a variable shared with all private repositories and not with selected ones: change its repository access to selected repositories in the organization's settings first. If it does not exist, the second command creates it with this project, shared with the changelog repository alone; GitHub refuses it for a variable that exists, so it never overwrites one.
 
 ### The name belongs to another repository
 

@@ -142,7 +142,7 @@ export function GateFigure() {
         <p className="cl-decide-state">acme › Settings › Variables › <b>PUB_CHANGELOG</b> = {'{"site":123456789}'}, shared with acme/changelog alone. A new project, tool, is not in it.</p>
         <div className="cl-annotation is-fail">
           <b>✕ Announcing the release</b>
-          <code>{'::error::acme/changelog does not admit tool from acme/tool. The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf \'%s\' "$v" | jq -ce --arg p tool --argjson id "$id" \'. + {($p): $id}\')" && gh variable set PUB_CHANGELOG --org acme --visibility selected --repos changelog --body "$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" \'.[$p] == $id\'. Then run the job again.'}</code>
+          <code>{'::error::acme/changelog does not admit tool from acme/tool. The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf \'%s\' "$v" | jq -ce --arg p tool --argjson id "$id" \'. + {($p): $id}\')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" \'.[$p] == $id\'. Then run the job again.'}</code>
         </div>
         <div className="cl-annotation is-log"><code>$ gh run rerun 1234567890 --failed</code></div>
         <p className="cl-decide-result">Nothing was written. The owner runs the printed command once, with their own gh; it reads the variable back to see the entry survived. The rerun announces the release.</p>

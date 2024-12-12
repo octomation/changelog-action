@@ -17,10 +17,10 @@ In this order, by the owner of the changelog repository's organization:
 4. Admit the first project. This creates `PUB_CHANGELOG`, shared with the changelog repository alone; for a project `tool` of `acme/tool` and a changelog repository `acme/changelog`:
 
    ```sh
-   id="$(gh api repos/acme/tool -q .id)" && v='{}' && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh variable set PUB_CHANGELOG --org acme --visibility selected --repos changelog --body "$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
+   id="$(gh api repos/acme/tool -q .id)" && cid="$(gh api repos/acme/changelog -q .id)" && v="$(jq -cn --arg p tool --argjson id "$id" '{($p): $id}')" && gh api -X POST orgs/acme/actions/variables -f name=PUB_CHANGELOG -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
    ```
 
-   A project that is refused before this step prints the same command in its error.
+   It fails when the organization already has `PUB_CHANGELOG`, and never overwrites it: share that one with the changelog repository instead, `gh api -X PUT orgs/acme/actions/variables/PUB_CHANGELOG/repositories/$(gh api repos/acme/changelog -q .id)`. A project that is refused before this step prints both commands in its error.
 
 ## The branch main
 
@@ -55,10 +55,10 @@ The gate states intent and stops mistakes. It is not an access boundary: anyone 
 A refused project gets the command that admits it, in the error of its run. The owner of the changelog repository's organization runs it with their own `gh`. For a project `tool` of `acme/tool` and a changelog repository `acme/changelog`:
 
 ```sh
-id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh variable set PUB_CHANGELOG --org acme --visibility selected --repos changelog --body "$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
+id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
 ```
 
-It reads the registry, adds the pair, writes it back, and reads it again to confirm the entry survived a concurrent edit. Every step must succeed before the next, so an empty read never overwrites the registry. When the variable does not exist yet, the command that the refusal prints starts the registry with the first project instead, `v='{}'` in place of the read.
+It reads the registry, adds the pair, writes the value back with `PATCH`, which leaves the repositories the variable is shared with as they are, and reads it again to confirm the entry survived a concurrent edit. Every step must succeed before the next, so an empty read never overwrites the registry. When the changelog repository has no `PUB_CHANGELOG` shared with it, the refusal prints two commands instead: one that shares the organization's variable with it, and one that creates the variable with the first project when there is none.
 
 Then rerun the failed job: `gh run rerun <run-id> --failed`.
 

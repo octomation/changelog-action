@@ -158,7 +158,7 @@ test('the gate refuses a name held by another repository', async () => {
 })
 
 test('the gate refuses without the variable, and fails on a token that cannot read it', async () => {
-  await assert.rejects(run(world({ variables: [] })).result, /has no PUB_CHANGELOG/)
+  await assert.rejects(run(world({ variables: [] })).result, /has no PUB_CHANGELOG.*shares it with the changelog repository: gh api -X PUT .*\. If it has none, the owner creates it with the first project: .*gh api -X POST .*\. Then run the job again\.$/s)
   await assert.rejects(run(world({ variablesError: forbidden() })).result, /cannot read the organization variables/)
 })
 

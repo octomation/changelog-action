@@ -142,10 +142,10 @@ The gate states intent and stops mistakes. It is not an access boundary: anyone 
 ## 🚫 A changelog repository refused the announcement
 
 ```text
-<owner>/<changelog> does not admit reminders from tact-app/reminders. The owner admits it: id="$(gh api repos/tact-app/reminders -q .id)" && … && gh variable set PUB_CHANGELOG --org <owner> … && gh variable get PUB_CHANGELOG --org <owner> | jq -e … Then run the job again.
+<owner>/<changelog> does not admit reminders from tact-app/reminders. The owner admits it: id="$(gh api repos/tact-app/reminders -q .id)" && … && gh api -X PATCH orgs/<owner>/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org <owner> | jq -e … Then run the job again.
 ```
 
-The owner of the changelog repository's organization runs the printed command with their own `gh`. It adds the project to `PUB_CHANGELOG` and reads the variable back to confirm the entry survived a concurrent edit. Then rerun the failed job (`gh run rerun <run-id> --failed`).
+The owner of the changelog repository's organization runs the printed command with their own `gh`. It adds the project to `PUB_CHANGELOG`, leaves the repositories the variable is shared with as they are, and reads the variable back to confirm the entry survived a concurrent edit. Then rerun the failed job (`gh run rerun <run-id> --failed`).
 
 Other refusals:
 - `admits <project> for another repository`: the name belongs to someone else, so set the `project` input.

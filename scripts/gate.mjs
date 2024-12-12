@@ -31,20 +31,41 @@ export function decide(registry, { project, repositoryId }) {
   return { admitted: true }
 }
 
+// orgOf is the organization of a changelog repository: its variable lives there.
+const orgOf = (catalog) => catalog.split('/')[0]
+
 // registration is the command that admits a project: read the registry, add
-// the pair, write it back, and read it again to see the pair survived a
-// concurrent edit. Every step must succeed before the next: an empty read
-// never overwrites the registry. first starts the registry with the pair.
+// the pair, write the value back, and read it again to see the pair survived
+// a concurrent edit. Every step must succeed before the next: an empty read
+// never overwrites the registry. The value goes back with PATCH, which keeps
+// the repositories the variable is shared with. first creates the variable
+// with the pair, shared with the changelog repository alone: POST, which
+// GitHub refuses for a variable that exists, so it never overwrites one.
 export function registration({ catalog, project, repository, first = false }) {
-  const [org, repo] = catalog.split('/')
-  const read = first ? `v='{}'` : `v="$(gh variable get ${VARIABLE} --org ${org})"`
+  const org = orgOf(catalog)
+  const id = `id="$(gh api repos/${repository} -q .id)"`
+  const check = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg p ${project} --argjson id "$id" '.[$p] == $id'`
+  if (first) {
+    return (
+      `${id} && cid="$(gh api repos/${catalog} -q .id)" ` +
+      `&& v="$(jq -cn --arg p ${project} --argjson id "$id" '{($p): $id}')" ` +
+      `&& gh api -X POST orgs/${org}/actions/variables -f name=${VARIABLE} -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" ` +
+      `&& ${check}`
+    )
+  }
   return (
-    `id="$(gh api repos/${repository} -q .id)" && ${read} ` +
+    `${id} && v="$(gh variable get ${VARIABLE} --org ${org})" ` +
     `&& v="$(printf '%s' "$v" | jq -ce --arg p ${project} --argjson id "$id" '. + {($p): $id}')" ` +
-    `&& gh variable set ${VARIABLE} --org ${org} --visibility selected --repos ${repo} --body "$v" ` +
-    `&& gh variable get ${VARIABLE} --org ${org} | jq -e --arg p ${project} --argjson id "$id" '.[$p] == $id'`
+    `&& gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" ` +
+    `&& ${check}`
   )
 }
+
+// sharing is the command that shares the organization's variable with the
+// changelog repository too, leaving the others it is shared with. GitHub
+// refuses it (409) unless the variable is shared with selected repositories.
+export const sharing = (catalog) =>
+  `gh api -X PUT orgs/${orgOf(catalog)}/actions/variables/${VARIABLE}/repositories/$(gh api repos/${catalog} -q .id)`
 
 // admitted reads the organization variables shared with the changelog
 // repository with its token (the App needs Variables: read) and decides:
@@ -73,10 +94,12 @@ export async function admitted({ rest, catalog, project, repository, repositoryI
   }
   const command = registration({ catalog, project, repository })
   if (!found) {
+    const org = orgOf(catalog)
     return {
       status: 'refused',
-      reason: `${catalog} has no ${VARIABLE} shared with it, so it admits no project. The owner of ${catalog.split('/')[0]} creates it with the first project: ` +
-        registration({ catalog, project, repository, first: true }),
+      reason: `${catalog} has no ${VARIABLE} shared with it, so it admits no project. If ${org} has ${VARIABLE}, its owner shares it with the changelog repository: ` +
+        `${sharing(catalog)}. If it has none, the owner creates it with the first project: ` +
+        `${registration({ catalog, project, repository, first: true })}. Then run the job again.`,
     }
   }
   const parsed = registryOf(found.value)

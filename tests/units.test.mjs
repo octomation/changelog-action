@@ -6,7 +6,7 @@ import { test } from 'node:test'
 
 import { main } from '../scripts/action.mjs'
 import { ensureCue, vet } from '../scripts/cue.mjs'
-import { decide, registration, registryOf } from '../scripts/gate.mjs'
+import { decide, registration, registryOf, sharing } from '../scripts/gate.mjs'
 import { cardOf, checkPicture, frontMatter, heading, readNote, sloganOf } from '../scripts/note.mjs'
 import { canonical, matchesKey, releaseRecord, toSecond } from '../scripts/record.mjs'
 import { png } from './fake.mjs'
@@ -75,9 +75,23 @@ test('gate: registry parsing and decisions', () => {
   assert.deepEqual(decide({ a: 1 }, { project: 'a', repositoryId: 1 }), { admitted: true })
   assert.deepEqual(decide({ a: 1 }, { project: 'a', repositoryId: 2 }), { admitted: false, why: 'taken' })
   assert.deepEqual(decide({}, { project: 'a', repositoryId: 1 }), { admitted: false, why: 'unknown' })
-  const cmd = registration({ catalog: 'o/r', project: 'p', repository: 'x/p' })
-  assert.match(cmd, /--repos r --body "\$v" && gh variable get PUB_CHANGELOG --org o \| jq -e .*'\.\[\$p\] == \$id'$/)
-  assert.match(registration({ catalog: 'o/r', project: 'p', repository: 'x/p', first: true }), /v='\{\}'/)
+  // the value goes back with PATCH, which never narrows the sharing
+  assert.equal(
+    registration({ catalog: 'o/r', project: 'p', repository: 'x/p' }),
+    `id="$(gh api repos/x/p -q .id)" && v="$(gh variable get PUB_CHANGELOG --org o)" ` +
+      `&& v="$(printf '%s' "$v" | jq -ce --arg p p --argjson id "$id" '. + {($p): $id}')" ` +
+      `&& gh api -X PATCH orgs/o/actions/variables/PUB_CHANGELOG -f value="$v" ` +
+      `&& gh variable get PUB_CHANGELOG --org o | jq -e --arg p p --argjson id "$id" '.[$p] == $id'`,
+  )
+  // the first one creates the variable, which POST refuses when it exists
+  assert.equal(
+    registration({ catalog: 'o/r', project: 'p', repository: 'x/p', first: true }),
+    `id="$(gh api repos/x/p -q .id)" && cid="$(gh api repos/o/r -q .id)" ` +
+      `&& v="$(jq -cn --arg p p --argjson id "$id" '{($p): $id}')" ` +
+      `&& gh api -X POST orgs/o/actions/variables -f name=PUB_CHANGELOG -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" ` +
+      `&& gh variable get PUB_CHANGELOG --org o | jq -e --arg p p --argjson id "$id" '.[$p] == $id'`,
+  )
+  assert.equal(sharing('o/r'), 'gh api -X PUT orgs/o/actions/variables/PUB_CHANGELOG/repositories/$(gh api repos/o/r -q .id)')
   assert.match(registryOf('secret=1').error, /^PUB_CHANGELOG is not valid JSON$/)
   assert.ok(!registryOf('{"secret":"x"}').error.includes('secret'))
 })

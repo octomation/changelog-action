@@ -28,7 +28,7 @@ The action commits to the branch `main`, through the GitHub API. A push to it de
 
 ## The schema
 
-Records follow `schema/changelog.cue` of the action version the repository pins. One way to pin it is an npm dependency on a tag, `"changelog-action": "github:octomation/changelog-action#v0.1.0"`, which installs `schema/` alone and which Dependabot bumps; the lockfile holds the commit.
+Records follow `schema/changelog.cue` of the action version the repository pins. One way to pin it is an npm dependency on a tag, `"changelog-action": "github:octomation/changelog-action#v0.1.1"`, which installs `schema/` alone and which Dependabot bumps; the lockfile holds the commit.
 
 The repository vets every record with the definition of its type (`#Release`, `#Milestone` or `#Revival`, see [the record](/record/#vet-a-record)) and checks what CUE cannot see:
 

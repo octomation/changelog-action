@@ -1,7 +1,7 @@
 {
   "name": "octomation-changelog-action",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Publishes the announcement of a release",
   "files": [
     "schema/"

@@ -46,7 +46,7 @@ jobs:
           owner: <owner of the changelog repository>
           repositories: <its name>
       - name: Announce the release
-        uses: octomation/changelog-action@v0.1.0
+        uses: octomation/changelog-action@v0.1.1
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: <owner>/<changelog repository>
@@ -117,7 +117,7 @@ A sample record, byte for byte as the action writes it:
     "notes": "https://reminders.octolab.org/changelog/v0.1.1/"
   },
   "thumb": "thumb.png",
-  "publisher": "octomation/changelog-action@v0.1.0"
+  "publisher": "octomation/changelog-action@v0.1.1"
 }
 ```
 

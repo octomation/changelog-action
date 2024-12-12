@@ -17,15 +17,15 @@ The note lives at `docs/content/changelog/vX.Y.Z.md`, or at the path given by th
 - **`description`** is one line of at most 400 characters; runs of whitespace collapse to one space. Without it, the record's `description` is `null`.
 - **The body** is not announced: the record links to the GitHub release, and to the note itself through `notes-url` when the project's site shows it.
 
-The note of changelog-action v0.1.0 is an example:
+The note of changelog-action v0.1.1 is an example:
 
 ```md
 ---
-title: v0.1.0 — Releases announce themselves.
-description: A stable release publishes its own announcement to a changelog repository, a record built from its release note and checked against one schema, with no hand-written entry.
+title: v0.1.1 — Admitting a project keeps the registry.
+description: The command that a refusal prints to admit a project now keeps the repositories PUB_CHANGELOG is shared with, and never overwrites a registry that already exists.
 ---
 
-# v0.1.0 — Releases announce themselves.
+# v0.1.1 — Admitting a project keeps the registry.
 ```
 
 A project's own release check can refuse a slogan over 48 characters before the tag, so that the announcement is never refused after the release is out.

@@ -1,4 +1,5 @@
 export default {
   index: { title: 'All releases', theme: { toc: false, breadcrumb: false } },
+  'v0.1.1': 'v0.1.1 — Admitting a project keeps the registry.',
   'v0.1.0': 'v0.1.0 — Releases announce themselves.',
 }

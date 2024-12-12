@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action and for the changelog repositories that follow its schema. Before 1.0, a release that asks callers or changelog repositories to change is the next minor.
 
+<Link href="/changelog/v0.1.1/" className="release-entry">
+  <span className="release-label">v0.1.1 · LATEST</span>
+  <h2>Admitting a project keeps the registry.</h2>
+  <p>The command that a refusal prints to admit a project now keeps the repositories PUB_CHANGELOG is shared with, and never overwrites a registry that already exists.</p>
+  <p>A fix: workflows that call the action change nothing.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.1.0/" className="release-entry">
-  <span className="release-label">v0.1.0 · LATEST</span>
+  <span className="release-label">v0.1.0 · STABLE</span>
   <h2>Releases announce themselves.</h2>
   <p>A stable release publishes its own announcement to a changelog repository, a record built from its release note and checked against one schema, with no hand-written entry.</p>
   <p>The first release.</p>

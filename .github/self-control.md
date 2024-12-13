@@ -6,7 +6,7 @@ Open checks that outlive a working session: things to look at later, decisions t
 
 ### Dependencies of the site
 
-- [ ] **On the first Nextra release after 4.6.1** (shuding/nextra#4990): move the `nextra-theme-docs` override in `docs/package.json` to zod 4.6.6 or later, or drop it, and drop the katex and minimatch overrides its own ranges cover. Proven when `npm audit` in `docs/` is clean and the site builds. Until then Dependabot's security update of zod fails with `security_update_not_possible`, as in brew-action.
+- [ ] **On the first Nextra release after 4.6.1** (shuding/nextra#4990): move the `nextra-theme-docs` override in `docs/package.json` to zod 4.6.6 or later, or drop it, and drop the katex and minimatch overrides its own ranges cover. Proven when `npm audit` in `docs/` is clean and the site builds. Until then the zod alert (GHSA-mrhx-c7xc-m3w5) stays dismissed as a tolerable risk; reopen it with the upgrade.
 
 Overrides in `docs/package.json`, the same as in the sibling actions:
 

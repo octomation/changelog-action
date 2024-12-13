@@ -87,9 +87,8 @@ async function headOf(rest, catalog) {
   return ref.object.sha
 }
 
-// existingDirs lists the directories under changelog/ at a commit that hold
-// a record of the project and key, on any day.
-async function existingDirs(rest, catalog, head, project, key) {
+// recordDirs lists the directories under changelog/ at a commit.
+async function recordDirs(rest, catalog, head) {
   const commit = await rest('GET', `/repos/${catalog}/git/commits/${head}`)
   if (!commit) refuse(`${catalog}: commit ${head} not found`)
   const tree = await rest('GET', `/repos/${catalog}/git/trees/${commit.tree.sha}`)
@@ -98,7 +97,44 @@ async function existingDirs(rest, catalog, head, project, key) {
   if (root.type !== 'tree') refuse(`${catalog}: ${ROOT} is not a directory; the owner has to look at it`)
   const dirs = await rest('GET', `/repos/${catalog}/git/trees/${root.sha}`)
   if (dirs?.truncated) refuse(`${catalog}: ${ROOT}/ is too large to list; the owner has to look at it`)
-  return (dirs?.tree ?? []).filter((e) => e.type === 'tree' && matchesKey(e.path, project, key)).map((e) => `${ROOT}/${e.path}`)
+  return (dirs?.tree ?? []).filter((e) => e.type === 'tree').map((e) => e.path)
+}
+
+// readRecord reads and parses changelog/<dir>/index.json at a commit: the
+// bytes and the record, or a null record when it is missing or not JSON.
+async function readRecord(rest, catalog, dir, head) {
+  const bytes = await fileAt(rest, catalog, `${ROOT}/${dir}/${RECORD_FILE}`, head)
+  if (!bytes || bytes === DIRECTORY) return { bytes: null, record: null }
+  try {
+    return { bytes, record: JSON.parse(bytes.toString('utf8')) }
+  } catch {
+    return { bytes, record: null }
+  }
+}
+
+// named tells whether a directory may hold a record of the project,
+// <day>-<project>-<key>: a longer name ("reminders-web") matches too, so the
+// record itself decides.
+const named = (dir, project) => /^\d{4}-\d{2}-\d{2}-/.test(dir) && dir.slice(11).startsWith(`${project}-`)
+
+// nameHolder finds the repository that holds a project's name in the
+// changelog repository: the repository_id of the first record, of any type and
+// by any publisher, whose project.name is the project; null when none has it.
+// It reads only the directories named for the project. Some of them are
+// another project's ("reminders-web" for "reminders"), so a failed read
+// refuses with a fixed message: the path of a record of a private changelog
+// repository never reaches the public log.
+async function nameHolder(rest, catalog, head, dirs, project) {
+  for (const dir of dirs.filter((d) => named(d, project))) {
+    let record
+    try {
+      ;({ record } = await readRecord(rest, catalog, dir, head))
+    } catch (err) {
+      refuse(`${catalog}: the records of the name ${project} could not be read (${Number(err?.status) || 'no response'}); run the job again`)
+    }
+    if (record?.project?.name === project) return record.repository_id
+  }
+  return null
 }
 
 // --- publish ------------------------------------------------------------------------
@@ -213,11 +249,6 @@ export async function publish(opts, deps = {}) {
   }
   const { record, bytes, thumb } = built
 
-  // the gate, before anything is written
-  const gate = await admitted({ rest: cat.rest, catalog, project, repository: caller, repositoryId: record.repository_id })
-  if (gate.status !== 'admitted') refuse(gate.reason)
-  log(`${catalog} admits ${project} from ${caller}`)
-
   // the record against the schema and the rules of check, before anything is
   // written: what the changelog repository checks, the action checks first
   const name = recordDir(dayOf(record.published_at), project, tag).slice(ROOT.length + 1)
@@ -232,24 +263,31 @@ export async function publish(opts, deps = {}) {
   log(`${caller} ${tag} → ${catalog} ${recordPath}:\n${bytes.toString('utf8').trimEnd()}`)
   if (thumb) log(`${dir}/${PICTURE_FILE}: ${thumb.length} bytes`)
 
+  // every attempt decides again at the head the commit goes on: the gate,
+  // the holder of the name, the record of the tag
   for (let attempt = 1; ; attempt++) {
     const head = await headOf(cat.rest, catalog)
-    const dirs = await existingDirs(cat.rest, catalog, head, project, tag)
-    if (dirs.length > 1) refuse(`${catalog} holds ${dirs.length} records of ${project} ${tag}; the owner has to look at it`)
-    if (dirs.length === 1) {
-      const path = `${dirs[0]}/${RECORD_FILE}`
-      const current = await fileAt(cat.rest, catalog, path, head)
-      let held = null
-      try {
-        held = current && current !== DIRECTORY ? JSON.parse(current.toString('utf8')) : null
-      } catch {
-        held = null
-      }
+
+    const gate = await admitted({ rest: cat.rest, catalog, project, repository: caller, repositoryId: record.repository_id })
+    if (gate.status !== 'admitted') refuse(gate.reason)
+    log(`${catalog} admits ${project} from ${caller}`)
+
+    const dirs = await recordDirs(cat.rest, catalog, head)
+    const holder = await nameHolder(cat.rest, catalog, head, dirs, project)
+    if (holder !== null && holder !== record.repository_id) {
+      refuse(`${catalog} holds records of ${project} from another repository, not ${caller}; a name in a changelog belongs to one repository for good: set the project input to another name`)
+    }
+
+    const same = dirs.filter((d) => matchesKey(d, project, tag))
+    if (same.length > 1) refuse(`${catalog} holds ${same.length} records of ${project} ${tag}; the owner has to look at it`)
+    if (same.length === 1) {
+      const path = `${ROOT}/${same[0]}/${RECORD_FILE}`
+      const { bytes: current, record: held } = await readRecord(cat.rest, catalog, same[0], head)
       if (!held || !Number.isSafeInteger(held.repository_id) || typeof held.sha !== 'string') {
-        refuse(`${catalog}: ${dirs[0]} has no readable ${RECORD_FILE}; the owner has to look at it`)
+        refuse(`${catalog}: ${ROOT}/${same[0]} has no readable ${RECORD_FILE}; the owner has to look at it`)
       }
       if (held.repository_id !== record.repository_id || held.sha !== record.sha) {
-        refuse(`${catalog} already announces ${project} ${tag} in ${dirs[0]}, from another release; the record is frozen, the owner edits it by hand`)
+        refuse(`${catalog} already announces ${project} ${tag} in ${ROOT}/${same[0]}, from another release; the record is frozen, the owner edits it by hand`)
       }
       if (!current.equals(bytes)) warn(`${path} differs from this run's record; it stays as it is`)
       notice(`${catalog} already announces ${project} ${tag}`)

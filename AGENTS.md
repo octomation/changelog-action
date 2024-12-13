@@ -49,7 +49,9 @@ Workflow rules:
 
 `schema/changelog.cue` is the contract with every changelog repository and with every project.
 
-- A change that a changelog repository must follow is a new minor version before 1.0. Examples: a new required field, a narrower rule, a new type.
+- A change that a changelog repository must follow is a new minor version before 1.0. Examples: a new required field, a narrower rule, a new type. v0.1.2 made `schema: 1` stricter in place as a patch, once, by the owner's decision; it is no precedent.
+- A rule that a writer still admitted can break comes with a new `schema` number, which the check takes next to the old one; a changelog repository moves to it before any project does. A rule no writer can break may be required in place, after every record the changelog repository holds is checked against it. `docs/content/changelog-repository.md` has the rule and the procedures of the registry.
+- The rules of a changelog repository live in `scripts/check.mjs`, and `publish` runs them on its record: never write a rule only in the prose.
 - `README.md` holds the project's side ("What a project provides") and the repository's side ("What a changelog repository provides"). Change them together with the schema and the code.
 - The record's bytes are canonical: two runs of one release must write the same bytes, which a test keeps. A change of the key order or of escaping rewrites nothing that is already published, but it makes a rerun warn.
 

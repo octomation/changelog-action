@@ -17,13 +17,15 @@ The body of the release note is not announced: the record links to the GitHub re
 
 ## One schema, owned by the action
 
-The action owns the record format, `schema/changelog.cue`, the contract with every changelog repository and with every project. The action checks every record against it with cue itself before writing it, and a changelog repository vets its records with a pinned copy. A change that a changelog repository must follow is a new minor version before 1.0.
+The action owns the record format, `schema/changelog.cue`, the contract with every changelog repository and with every project. The action checks every record against it with cue itself before writing it, and a changelog repository runs the check the package ships, `changelog-action check`, at the version it pins: the rules live in one place, and what passes the action passes the changelog repository. A change that a changelog repository must follow is a new minor version before 1.0; v0.1.2, which made the schema stricter in place, is the one exception, see [the changelog repository](/changelog-repository/#versions-of-the-writers-and-of-the-check).
 
 ## A gate keyed on the repository id
 
 A changelog repository admits a project by one organization variable, `PUB_CHANGELOG`, project name to repository id. Because it keys on the id, a moved or renamed repository stays admitted. A refusal prints the command that admits the project, and only an owner of the changelog repository's organization runs it, with their own `gh`.
 
-A gate that cannot be read refuses too: the gate never publishes unchecked, and the job can be rerun.
+A gate that cannot be read refuses too: the gate never publishes unchecked, and the job can be rerun. The gate is read on every attempt of a publication, at the head the commit goes on.
+
+A name in a changelog belongs to one repository for good. The records keep the name, so it is never given to another repository while they stand; the action refuses a name whose records are of another repository before it writes.
 
 The gate states intent and stops mistakes. It is not an access boundary: anyone who can mint a token for the changelog repository can write past it.
 

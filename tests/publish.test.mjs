@@ -269,6 +269,41 @@ test('schema/changelog.cue is the file the action vets with', () => {
   assert.match(readFileSync(new URL('../schema/changelog.cue', import.meta.url), 'utf8'), /^package changelog$/m)
 })
 
+const recordOf = (fields) => Buffer.from(JSON.stringify({ schema: 1, publisher: 'manual', ...fields }))
+
+test('a name held by another repository in the changelog is refused before any write', async () => {
+  // a hand-written milestone is enough: a name belongs to one repository for good
+  const held = { '2026-10-04-reminders-started': { 'index.json': recordOf({ type: 'milestone', project: { name: 'reminders' }, repository_id: 7 }) } }
+  const w = world({ records: held })
+  await assert.rejects(run(w).result, (err) => err instanceof RefusedError && /holds records of reminders from another repository, not tact-app\/reminders; .*for good: set the project input/.test(err.message) && !/\b7\b/.test(err.message))
+  assert.equal(w.commits.length, 0)
+  await assert.rejects(run(world({ records: held }), { dryRun: true }).result, /holds records of reminders from another repository/)
+})
+
+test('the records of a longer name, or of the same repository, are no conflict', async () => {
+  const records = {
+    '2026-10-04-reminders-web-v1.0.0': { 'index.json': recordOf({ type: 'release', project: { name: 'reminders-web' }, repository_id: 7 }) },
+    '2026-10-05-reminders-broken': { 'index.json': Buffer.from('not json') },
+    '2026-11-30-reminders-v0.1.0': { 'index.json': recordOf({ type: 'release', project: { name: 'reminders' }, repository_id: CALLER_ID }) },
+  }
+  const w = world({ records })
+  assert.equal((await run(w).result).decision, 'publish')
+  assert.equal(w.commits.length, 1)
+})
+
+test('the gate and the holder of the name are read again on every attempt', async () => {
+  const w = world({ stale: 1, onStale: (x) => (x.variables = [{ name: 'PUB_CHANGELOG', value: '{}' }]) })
+  await assert.rejects(run(w).result, /does not admit reminders/)
+  assert.equal(w.commits.length, 0)
+
+  const v = world({
+    stale: 1,
+    onStale: (x) => (x.records['2026-12-03-reminders-started'] = { 'index.json': recordOf({ type: 'milestone', project: { name: 'reminders' }, repository_id: 7 }) }),
+  })
+  await assert.rejects(run(v).result, /holds records of reminders from another repository/)
+  assert.equal(v.commits.length, 0)
+})
+
 test('a website the schema would refuse is left out with a warning; such a notes-url is a usage error', async () => {
   for (const homepage of ['https:///', 'https://x/"><b>']) {
     const w = world({ repo: { id: CALLER_ID, full_name: CALLER, description: '📅 Reminders.', homepage } })
@@ -279,4 +314,16 @@ test('a website the schema would refuse is left out with a warning; such a notes
     assert.match(warnings.join('\n'), /is not a plain https URL with a host; the card goes without one/)
   }
   await assert.rejects(run(world(), { notesUrl: 'https:///{tag}' }).result, (err) => err.constructor.name === 'UsageError')
+})
+
+test('a failed read of another name\'s record refuses without its path', async () => {
+  const dir = '2026-10-04-reminders-private-roadmap-v1.0.0'
+  for (const status of [403, 500, 0]) {
+    const w = world({
+      records: { [dir]: { 'index.json': recordOf({ type: 'release', project: { name: 'reminders-private-roadmap' }, repository_id: 7 }) } },
+      recordError: { [dir]: Object.assign(new Error(`GET /repos/${CATALOG}/contents/changelog/${dir}/index.json?ref=head0: ${status}`), { status }) },
+    })
+    await assert.rejects(run(w).result, (err) => err instanceof RefusedError && !err.message.includes('roadmap') && /the records of the name reminders could not be read/.test(err.message))
+    assert.equal(w.commits.length, 0)
+  }
 })

@@ -86,6 +86,7 @@ export function clients(w) {
       if (p === `/repos/${CATALOG}/git/trees/cl`) return { truncated: Boolean(w.truncated), tree: Object.keys(w.records).map((d) => ({ path: d, type: 'tree' })) }
       const m = /^\/repos\/[^/]+\/[^/]+\/contents\/changelog\/([^/]+)\/(.+)\?ref=/.exec(p)
       if (m) {
+        if (w.recordError?.[m[1]]) throw w.recordError[m[1]]
         const bytes = w.records[m[1]]?.[m[2]]
         return bytes ? { type: 'file', encoding: 'base64', content: bytes.toString('base64') } : null
       }
@@ -96,6 +97,8 @@ export function clients(w) {
       if (input.expectedHeadOid !== w.head || w.stale > 0) {
         w.stale = Math.max(0, w.stale - 1)
         w.head = `${w.head}+`
+        // what another writer changed while main moved
+        w.onStale?.(w)
         throw Object.assign(new Error('stale'), { graphql: [{ type: 'STALE_DATA' }] })
       }
       w.commits.push(input)

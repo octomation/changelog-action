@@ -3,6 +3,8 @@
 // the changelog repository alone (visibility "selected"). A project is
 // admitted when its name maps to the id of the repository that runs the
 // release. A moved or renamed repository keeps its id and stays admitted.
+// A name belongs to one repository for good: the records of a changelog keep
+// it, so the owner never gives a name to another repository while they stand.
 //
 // The gate states intent and stops mistakes; it is not a boundary: anyone
 // who can mint a token for the changelog repository writes past it.
@@ -35,9 +37,11 @@ export function decide(registry, { project, repositoryId }) {
 const orgOf = (catalog) => catalog.split('/')[0]
 
 // registration is the command that admits a project: read the registry, add
-// the pair, write the value back, and read it again to see the pair survived
-// a concurrent edit. Every step must succeed before the next: an empty read
-// never overwrites the registry. The value goes back with PATCH, which keeps
+// the pair, write the value back, and read it again to show the pair is there
+// after the write. The read-back does not make two edits at once safe: GitHub
+// has no conditional write, so one owner edits the registry at a time. Every
+// step must succeed before the next: an empty read never overwrites the
+// registry. The value goes back with PATCH, which keeps
 // the repositories the variable is shared with. first creates the variable
 // with the pair, shared with the changelog repository alone: POST, which
 // GitHub refuses for a variable that exists, so it never overwrites one.
@@ -107,7 +111,7 @@ export async function admitted({ rest, catalog, project, repository, repositoryI
   const d = decide(parsed.registry, { project, repositoryId })
   if (d.admitted) return { status: 'admitted' }
   if (d.why === 'taken') {
-    return { status: 'refused', reason: `${catalog} admits ${project} for another repository, not ${repository}; set the project input to another name, or the owner moves the name` }
+    return { status: 'refused', reason: `${catalog} admits ${project} for another repository, not ${repository}; a name in a changelog belongs to one repository for good: set the project input to another name` }
   }
   return { status: 'refused', reason: `${catalog} does not admit ${project} from ${repository}. The owner admits it: ${command}. Then run the job again.` }
 }

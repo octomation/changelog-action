@@ -136,7 +136,10 @@ A sample record, byte for byte as the action writes it:
   - `thumb` matches the picture, and the picture is a PNG of 2400×1260 or 1200×630, at most 2 MiB;
   - one project name belongs to one repository id;
   - a record whose publisher is not `manual` is admitted by `PUB_CHANGELOG`.
-- **The gate.** An organization variable `PUB_CHANGELOG` holds a JSON object of project name to repository id. It is shared with the changelog repository alone (`visibility: selected`), for example `{"tool":123456789}`. Because the gate keys on the id, a moved or renamed repository stays admitted.
+
+  `examples/changelog/` in the package is a changelog as the action writes it, for testing the repository's own build.
+- **The gate.** An organization variable `PUB_CHANGELOG` holds a JSON object of project name to repository id. It is shared with the changelog repository alone (`visibility: selected`), for example `{"tool":123456789}`. Because the gate keys on the id, a moved or renamed repository stays admitted. A name belongs to one repository for good: it is never given to another while its records stand.
+- **One hand on the registry.** One owner edits `PUB_CHANGELOG` at a time, and only while no release of the names it changes runs. To end a publisher: stop its releases, take its records over with `publisher: "manual"`, run the check with the candidate value of the variable, and only then remove the name. The documentation has the procedures.
 - **A GitHub App** installed on the changelog repository, with Contents: write and Variables: read. Its key is available to the projects as secrets.
 
 The gate states intent and stops mistakes. It is not an access boundary: anyone who can mint a token for the changelog repository can write past it.
@@ -145,12 +148,13 @@ The gate states intent and stops mistakes. It is not an access boundary: anyone 
 
 ```text
 <owner>/<changelog> does not admit reminders from tact-app/reminders. The owner admits it: id="$(gh api repos/tact-app/reminders -q .id)" && … && gh api -X PATCH orgs/<owner>/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org <owner> | jq -e … Then run the job again.
+- **A name belongs to one repository for good.** Before it writes, at the head the commit goes on and again on every retry, the action reads the records of the name, of every type, hand-written ones too; one of another repository refuses.
 ```
 
-The owner of the changelog repository's organization runs the printed command with their own `gh`. It adds the project to `PUB_CHANGELOG`, leaves the repositories the variable is shared with as they are, and reads the variable back to confirm the entry survived a concurrent edit. Then rerun the failed job (`gh run rerun <run-id> --failed`).
+The owner of the changelog repository's organization runs the printed command with their own `gh`. It adds the project to `PUB_CHANGELOG`, leaves the repositories the variable is shared with as they are, and reads the variable back to show the entry is there after the write; it does not make two edits at once safe, so one owner edits the registry at a time. Then rerun the failed job (`gh run rerun <run-id> --failed`).
 
 Other refusals:
-- `admits <project> for another repository`: the name belongs to someone else, so set the `project` input.
+- `admits <project> for another repository`, or `holds records of <project> from another repository`: the name belongs to another repository for good, so set the `project` input to another name.
 - `could not be read` or `cannot read the organization variables`: the gate never publishes unchecked. Fix the App's installation or permission, or wait out a rate limit, then rerun.
 
 ## 🧭 Migrating a project

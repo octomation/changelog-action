@@ -1,6 +1,6 @@
 ---
 title: What the action does
-description: The steps of a changelog-action publication — the inputs, the release, the release note, the picture, the card, the gate, the schema, the decision against the changelog repository, the commit, a race on main, a dry run and the outputs.
+description: The steps of a changelog-action publication — the inputs, the release, the release note, the picture, the card, the schema and the check, the gate and the holder of the name at each attempt, the decision against the changelog repository, the commit, a race on main, a dry run and the outputs.
 ---
 
 # What the action does
@@ -45,9 +45,21 @@ cue vet -c -d '#Release' schema/changelog.cue index.json
 
 The action uses the runner's `cue` when it is that version; otherwise it downloads the pinned release for Linux or macOS and checks it against its sha256. A record that fails is refused with the errors of `cue vet`.
 
+## 5. The gate
+
+With `token`, the action reads the organization variables shared with the changelog repository and looks for `PUB_CHANGELOG`, a JSON object of project name to repository id. The project is admitted when its name maps to the id of the repository that runs the release.
+
+Anything else refuses: no such variable, a value that isn't such an object, the name missing or mapped to another id, or variables that can't be read. A refusal of an unknown project ends with the command that admits it. [The changelog repository](/changelog-repository/#the-gate) explains the variable, and [Troubleshooting](/troubleshooting/#the-gate) quotes every refusal.
+
+The gate is read on every attempt, at the head of `main` the commit will go on (see [a race on main](#8-a-race-on-main)): a name removed from the variable while a run retries is seen.
+
 ## 6. The decision
 
-Then the action reads the head of `main` of the changelog repository and looks under `changelog/` for a directory of the project and the tag, `<date>-<project>-<tag>`, on any day:
+Then, at the same head of `main`, the action lists `changelog/`.
+
+First the holder of the name. It reads the records whose directory starts with `<day>-<project>-`, of every type and by every publisher, hand-written ones too, until one has `project.name` equal to the project. When that record is of another `repository_id`, the run is refused before any write: a name in a changelog belongs to one repository for good, and the changelog repository's check would refuse the new record against the old one. A directory of a longer name, such as `reminders-web` for `reminders`, is read and passed over; a record that is missing or not JSON is passed over too. A read that fails refuses with a fixed message that names no other record; rerun the job.
+
+Then the record of the tag, a directory `<date>-<project>-<tag>` on any day:
 
 | The changelog repository holds | Decision | What happens |
 |:--|:--|:--|
@@ -56,6 +68,7 @@ Then the action reads the head of `main` of the changelog repository and looks u
 | the record of the same release, other bytes | `unchanged` | nothing; a warning that the record differs and stays as it is |
 | a record of the tag from another commit or repository | refused | the record is frozen: only the owner of the changelog repository edits it |
 | two records of the project and tag, or one without a readable `index.json` | refused | the owner has to look at it |
+| records of the name from another repository | refused | set the `project` input to another name |
 
 The same release means the same `repository_id` and `sha`. When the decision is `unchanged`, the `commit` output is the head of `main`.
 

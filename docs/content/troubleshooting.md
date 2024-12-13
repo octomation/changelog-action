@@ -15,7 +15,7 @@ A refusal is one `::error::` line, and the step exits 1; a usage error exits 2. 
 acme/changelog does not admit tool from acme/tool. The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
 ```
 
-`PUB_CHANGELOG` has no entry for the project. The owner of the changelog repository's organization runs the printed command with their own `gh`: it adds the project, writes the value back with `PATCH`, which leaves the repositories the variable is shared with as they are, and reads the variable back to confirm the entry survived a concurrent edit. Then rerun the failed job.
+`PUB_CHANGELOG` has no entry for the project. The owner of the changelog repository's organization runs the printed command with their own `gh`: it adds the project, writes the value back with `PATCH`, which leaves the repositories the variable is shared with as they are, and reads the variable back to show the entry is there after the write. One owner edits the registry at a time: the read-back does not make two edits at once safe. Then rerun the failed job.
 
 ### No PUB_CHANGELOG
 
@@ -28,10 +28,10 @@ The organization has no such variable, or it is not shared with the changelog re
 ### The name belongs to another repository
 
 ```text
-acme/changelog admits tool for another repository, not acme/tool; set the project input to another name, or the owner moves the name
+acme/changelog admits tool for another repository, not acme/tool; a name in a changelog belongs to one repository for good: set the project input to another name
 ```
 
-The name maps to another repository id. Set the `project` input, or ask the owner to move the name.
+The name maps to another repository id. A name in a changelog belongs to one repository for good, so set the `project` input to another name.
 
 ### The variable is malformed
 
@@ -120,6 +120,9 @@ Rerun the job; if the sum keeps differing, the release archive of cue changed, a
 | `acme/changelog already announces tool v1.2.3 in changelog/<dir>, from another release; the record is frozen, the owner edits it by hand` | The record names another commit or repository. Only the owner of the changelog repository edits it. |
 | `acme/changelog holds 2 records of tool v1.2.3; the owner has to look at it` | The owner keeps one. |
 | `acme/changelog: changelog/<dir> has no readable index.json; the owner has to look at it` | The owner fixes or removes the directory. |
+| `acme/changelog holds records of tool from another repository, not acme/tool; a name in a changelog belongs to one repository for good: set the project input to another name` | A record of any type, a hand-written one too, gives the name to another repository id. Set the `project` input to another name. |
+| `acme/changelog: the records of the name tool could not be read (403); run the job again` | A record that may hold the name could not be read, by a rate limit or a failure of the API; the message names no other record. Rerun the job. |
+| `the record does not pass the check of a changelog repository: <problems>` | The record breaks a rule of [`changelog-action check`](/changelog-repository/#the-check); the problems name it. |
 | `acme/changelog: no main branch, or the token can't read it` | Create `main`, or fix the token. |
 | `acme/changelog: commit <sha> not found` | GitHub did not return the head of `main`; rerun the job. |
 | `acme/changelog: changelog is not a directory; the owner has to look at it` | The owner fixes `changelog`. |

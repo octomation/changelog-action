@@ -1,6 +1,6 @@
 ---
 title: The changelog repository
-description: What a changelog repository provides to changelog-action — the branch main, the schema pinned as an npm dependency, the gate PUB_CHANGELOG and the command that admits a project, and the GitHub App whose token the projects mint.
+description: What a changelog repository provides to changelog-action — the branch main, the package pinned as an npm dependency and its check, the gate PUB_CHANGELOG, the command that admits a project and the procedures of the registry, and the GitHub App whose token the projects mint.
 ---
 
 # The changelog repository
@@ -62,6 +62,16 @@ It prints `changelog: <n> records, <m> projects` and exits 0, or lists the probl
 
 `examples/changelog/` is a changelog as the action writes it, a release with its picture and a hand-written milestone, kept current by the action's tests: a changelog repository can test its own build on it.
 
+## Versions of the writers and of the check
+
+A changelog repository's check must take everything a writer it still admits can write: a workflow lives in every old tag of a project and can run again years later, with the version of the action it pinned, for a release that was never announced. The registry admits repositories, not versions.
+
+- A rule that a writer still admitted can break comes with a new `schema` number, never inside an existing one; the check of a version takes each record by its number. The changelog repository moves to the version whose check takes both numbers first, and only then a project moves to the version that writes the new one.
+- A rule no writer can break, such as a key every version writes, may be required in place, after every record the changelog repository holds is checked against it.
+- Before 1.0, a change that a changelog repository must follow, such as a new required field, a narrower rule or a new type, is a new minor version of the action.
+
+v0.1.2 is the one exception: it made `schema: 1` stricter in place, in a patch, while the action was used by one changelog repository and two projects. What v0.1.2 writes passes the schema of v0.1.0, and what v0.1.0 or v0.1.1 writes passes the schema of v0.1.2 as long as the project's website and its `notes-url` are plain https URLs with a host name. A late announcement from an old tag after the website changed to another form would fail the check; that record is then fixed by hand.
+
 ## The gate
 
 An organization variable `PUB_CHANGELOG` holds a JSON object of project name to repository id. It is shared with the changelog repository alone (`visibility: selected`), for example:
@@ -70,7 +80,9 @@ An organization variable `PUB_CHANGELOG` holds a JSON object of project name to 
 {"tool":123456789}
 ```
 
-The action reads it with the token of the run, from the organization variables shared with the changelog repository. A project is admitted when its name maps to the id of the repository that runs the release. Because the gate keys on the id, a moved or renamed repository stays admitted.
+The action reads it with the token of the run, from the organization variables shared with the changelog repository, on every attempt of a publication. A project is admitted when its name maps to the id of the repository that runs the release. Because the gate keys on the id, a moved or renamed repository stays admitted.
+
+A name in a changelog belongs to one repository for good. Its records keep it: the check refuses one name of two repositories, and the action refuses to publish a name whose records are of another repository. A new repository takes another name.
 
 The gate states intent and stops mistakes. It is not an access boundary: anyone who can mint a token for the changelog repository can write past it.
 
@@ -82,9 +94,20 @@ A refused project gets the command that admits it, in the error of its run. The 
 id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
 ```
 
-It reads the registry, adds the pair, writes the value back with `PATCH`, which leaves the repositories the variable is shared with as they are, and reads it again to confirm the entry survived a concurrent edit. Every step must succeed before the next, so an empty read never overwrites the registry. When the changelog repository has no `PUB_CHANGELOG` shared with it, the refusal prints two commands instead: one that shares the organization's variable with it, and one that creates the variable with the first project when there is none.
+It reads the registry, adds the pair, writes the value back with `PATCH`, which leaves the repositories the variable is shared with as they are, and reads it again to show the pair is there after the write. The read-back does not make two edits at once safe: GitHub has no conditional write of a variable, so one owner edits the registry at a time. Every step must succeed before the next, so an empty read never overwrites the registry. When the changelog repository has no `PUB_CHANGELOG` shared with it, the refusal prints two commands instead: one that shares the organization's variable with it, and one that creates the variable with the first project when there is none.
 
 Then rerun the failed job: `gh run rerun <run-id> --failed`.
+
+### Administer the registry
+
+A variable and a commit cannot change together, and the variable has no conditional write. The check of the changelog repository holds only when the registry is changed this way:
+
+- One owner edits the registry at a time.
+- The registry is changed only while no publication of the names it changes runs and none can start: the owner sees that the project's release workflows are idle and, for a project they do not run themselves, takes the Releaser credentials from it first. The action reads the gate again on each attempt, which narrows what a slip can do and does not replace the rule.
+- To end a publisher, in this order: stop and drain its publications as above; a commit that takes its records over, each with `publisher: "manual"`; `changelog-action check --gate required` on `main` with the candidate value of the variable in the environment; then the removal of the name from the variable.
+- A name is never given to another repository while its records stand.
+
+If a publication slips between these steps, the check fails on its record until that record is taken over too. The procedure prevents it; nothing in the code can.
 
 ## The GitHub App
 
@@ -92,4 +115,4 @@ A GitHub App installed on the changelog repository, with the repository permissi
 
 ## Privacy
 
-A changelog repository may be private. The log of a project's job is public, so it carries only the record, which comes from the public project; the decision, with the path of this project's record and the commit id; and the errors of `cue vet`. It never carries the registry, the rest of the tree under `changelog/` or a response body of the changelog repository's API, and the gate's messages are fixed strings.
+A changelog repository may be private. The log of a project's job is public, so it carries only the record, which comes from the public project; the decision, with the path of this project's record and the commit id; and the errors of `cue vet`. A refusal for a name held by another repository names neither that repository nor its record. It never carries the registry, the rest of the tree under `changelog/` or a response body of the changelog repository's API, and the gate's messages are fixed strings.

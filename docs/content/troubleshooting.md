@@ -136,13 +136,28 @@ An API failure of the changelog repository carries the method, the path and the 
 | Message | Fix |
 |:--|:--|
 | `the action needs the input(s): token, catalog-repository` | Pass the inputs. |
+| `command must be publish or check, not announce` | Use `publish` or `check`. |
 | `the caller repository acme is not owner/name` | `GITHUB_REPOSITORY` is not `owner/name`; run the action in a GitHub Actions workflow. |
 | `dry-run must be true or false, not yes` | Use `true` or `false`. |
 | `catalog-repository acme-changelog is not owner/name` | Write `owner/name`. |
 | `project Tool_X is not kebab-case; set the project input` | Set `project` to a kebab-case name. |
 | `source-tag main: release tags look like vX.Y.Z` | On a dispatch from `main`, pass the tag as the input `tag`. |
 | `kind tool is not one of cli, app, action, service, library, research, catalog, template, site` | Use one of the kinds. |
-| `notes-url http://example.com/v1.2.3/ is not an https URL` | Use https. |
+| `notes-url http://example.com/v1.2.3/ is not a plain https URL with a host` | Use https, a host name and the plain characters: no quotes, angle brackets, backslashes, spaces or user info. |
+
+## command: check
+
+`command: check` refuses what a release would be refused for, and what it would announce without:
+
+| Message | Fix |
+|:--|:--|
+| `docs/content/changelog/v1.2.3.md: no release note for v1.2.3` | Write the note in the workspace, or set `note`. |
+| `docs/public/thumb.png: no picture; set the thumb input to where the project keeps it, or to empty for none` | Commit the picture, or set `thumb` to empty. |
+| `docs/public/thumb.png: 1200x600 is not 2400x1260 or 1200x630` | Render the picture at 2400×1260. |
+| `source-tag main: check takes a stable release tag, vX.Y.Z` | Pass the tag. |
+| `the record of v1.2.3 would not pass schema/changelog.cue: <the errors of cue vet>` | The errors name the field. |
+
+The rules of the note and the usage errors are those of a publication, above. A card that the schema would refuse is a warning here too, as in a publication.
 
 ## Warnings and notices
 

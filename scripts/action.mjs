@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// The action's entry point: maps the inputs of action.yml to publish, writes
-// the outputs and the step summary. Exit codes: 0 success or nothing to do,
-// 1 refused or an API failure, 2 usage.
+// The action's entry point: maps the inputs of action.yml to publish, or to
+// prepare for command: check, writes the outputs and the step summary. Exit
+// codes: 0 success or nothing to do, 1 refused or an API failure, 2 usage.
 
 import { appendFileSync, readFileSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { UsageError } from './errors.mjs'
+import { prepare } from './prepare.mjs'
 import { publish } from './publish.mjs'
 
 // VERSION is the action's own version, from package.json: the publisher of
@@ -17,16 +20,18 @@ const input = (name, env) => (env[`INPUT_${name.replace(/ /g, '_').toUpperCase()
 
 export const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
 
-const OUTPUTS = ['decision', 'changed', 'commit', 'path', 'project']
+const OUTPUTS = ['decision', 'changed', 'commit', 'path', 'project', 'title', 'body-file']
+export const COMMANDS = ['publish', 'check']
 
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return
   appendFileSync(env.GITHUB_OUTPUT, OUTPUTS.filter((k) => out[k] !== undefined).map((k) => `${k}=${String(out[k]).replace(/[\r\n]/g, ' ')}\n`).join(''))
 }
 
+const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
+
 function writeSummary(out, env, { tag, dryRun }) {
   if (!env.GITHUB_STEP_SUMMARY) return
-  const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
   const rows = ['| Project | Release | Decision | Record |', '|:--|:--|:--|:--|', `| ${cell(out.project)} | ${cell(tag)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out.path) || '—'} |`]
   appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n${rows.join('\n')}\n`)
 }
@@ -37,9 +42,41 @@ const boolean = (name, env) => {
   return v === 'true'
 }
 
+// check runs command: check, the note and the picture before the release.
+async function check(env, deps, publisher) {
+  const tag = input('source-tag', env)
+  if (!tag) throw new UsageError('the action needs the input: source-tag')
+  const out = await prepare(
+    {
+      workspace: env.GITHUB_WORKSPACE || '.',
+      sourceTag: tag,
+      sourceSha: env.GITHUB_REF === `refs/tags/${tag}` ? env.GITHUB_SHA : '',
+      callerRepository: env.GITHUB_REPOSITORY,
+      repositoryId: env.GITHUB_REPOSITORY_ID,
+      project: input('project', env),
+      note: input('note', env) || 'docs/content/changelog/{tag}.md',
+      thumb: input('thumb', env),
+      kind: input('kind', env),
+      notesUrl: input('notes-url', env),
+      githubToken: input('github-token', env),
+      publisher,
+      bodyFile: join(env.RUNNER_TEMP || tmpdir(), `changelog-action-${tag}.md`),
+    },
+    deps,
+  )
+  writeOutputs({ project: out.project, title: out.title, 'body-file': out.bodyFile }, env)
+  if (env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n| Project | Release | Check |\n|:--|:--|:--|\n| ${cell(out.project)} | ${cell(tag)} | passes |\n`)
+  }
+  return 0
+}
+
 export async function main(env = process.env, deps = {}) {
   const publisher = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/changelog-action'}@v${VERSION}`
   try {
+    const command = input('command', env) || 'publish'
+    if (!COMMANDS.includes(command)) throw new UsageError(`command must be ${COMMANDS.join(' or ')}, not ${command}`)
+    if (command === 'check') return await check(env, deps, publisher)
     const missing = ['token', 'catalog-repository', 'source-tag'].filter((n) => !input(n, env))
     if (missing.length) throw new UsageError(`the action needs the input(s): ${missing.join(', ')}`)
     const dryRun = boolean('dry-run', env)

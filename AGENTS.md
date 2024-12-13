@@ -6,15 +6,18 @@ This repository is a publisher of release announcements. A project's release wor
 
 ```text
 action.yml              node24 action: the inputs and outputs of an announcement
-scripts/action.mjs      the entry point: inputs, outputs, step summary
-scripts/publish.mjs     the publication through the GitHub API: release checks, gate, record, commit
+scripts/action.mjs      the entry point: inputs, outputs, step summary; command publish or check
+scripts/publish.mjs     the publication through the GitHub API: release checks, record, gate and name at each attempt, commit
+scripts/prepare.mjs     command check: the record a release would get, from the workspace, before the release exists
+scripts/check.mjs       the check of a changelog repository, shared with publish and prepare
+scripts/cli.mjs         changelog-action check [--root DIR] [--gate required], the package's command (bin/)
 scripts/note.mjs        what a project provides: the release note, the picture, the card
-scripts/record.mjs      the record, its path and its canonical bytes
+scripts/record.mjs      the record, its path, its URLs and its canonical bytes
 scripts/gate.mjs        PUB_CHANGELOG: parsing, decisions, the command that admits a project
-scripts/cue.mjs         cue v0.18.0, downloaded and checked by sha256, and the vet of a record
-scripts/release-note.mjs  cd's check of this repository's own note and picture, and the release title and body
+scripts/cue.mjs         cue v0.18.0, downloaded and checked by sha256, and the vet of records
 scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
 schema/changelog.cue    the contract: the record of a release, a milestone, a revival
+examples/changelog/     a changelog as the action writes it, rewritten by UPDATE_EXAMPLES=1 npm test
 tests/                  unit tests and the publication against an in-memory GitHub
 docs/                   the site at changelog-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/ the release notes, also the bodies of the GitHub releases
@@ -98,7 +101,7 @@ Immutable releases are on: once a release is published, its tag can't be moved o
    git push --atomic origin main vX.Y.Z
    ```
 
-   `cd` runs all of `ci` on the tag, then checks the tag. It runs `scripts/release-note.mjs` with the action's own parser: the note and the picture must pass what the action asks of a project, and their record must pass the schema, so an announcement that would be refused never gets a release. `npm test` runs the same check on the newest note, so `ci` on `main` catches it before the tag. Then `cd` publishes the release with the note's heading as the title, and announces it.
+   `cd` runs all of `ci` on the tag, then checks the tag. It runs the action at the tag with `command: check`: the note and the picture must pass what the action asks of a project, and their record must pass the schema, so an announcement that would be refused never gets a release. `npm test` runs the same check on the newest note, so `ci` on `main` catches it before the tag. Then `cd` publishes the release with the note's heading as the title, and announces it.
 5. `cd` is green, and the record is in the changelog repository.
 
 If the announcement fails after the release is out, there are two ways to retry:

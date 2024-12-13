@@ -1,8 +1,8 @@
 // What an announcement takes from a project: the release note at the tag (its
 // heading and the description in its front matter), the picture, and the
 // card in the repository's description on GitHub. See README.md, "What a
-// project provides". cd of this repository reads its own notes with the same
-// code (scripts/release-note.mjs).
+// project provides". command check reads a project's note and picture from
+// the workspace with the same code (scripts/prepare.mjs).
 
 import { RefusedError } from './errors.mjs'
 

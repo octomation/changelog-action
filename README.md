@@ -58,8 +58,9 @@ To announce a tag later, for example one released before the job existed, dispat
 
 | Input | Default | What it is |
 |:--|:--|:--|
-| `token` | | Writes to the changelog repository and reads its `PUB_CHANGELOG`. |
-| `catalog-repository` | | The changelog repository, `owner/name`. |
+| `command` | `publish` | `publish` announces a published release; `check` checks the note and the picture before the release exists (below). |
+| `token` | | Writes to the changelog repository and reads its `PUB_CHANGELOG`; `publish` only. |
+| `catalog-repository` | | The changelog repository, `owner/name`; `publish` only. |
 | `project` | the repository name | The project's name in the changelog repository, kebab-case. |
 | `source-tag` | `github.ref_name` | The release tag, `vX.Y.Z`. |
 | `note` | `docs/content/changelog/{tag}.md` | The release note at the tag. |
@@ -74,7 +75,23 @@ Outputs:
 - `changed`: whether a commit was written;
 - `commit`;
 - `path`: where the record is;
-- `project`.
+- `project`;
+- `title` and `body-file`, from `check`: the heading of the release note and a file with the rest of it, the title and the body of the GitHub release.
+
+### Check before the release
+
+`command: check` builds the record a release would get from the note and the picture of the workspace and the card of the repository on GitHub, and checks it as the announcement will, before the release exists and locks the tag. It needs no changelog repository and no token of one. Give it the inputs of the announcement; a missing or failing picture fails it:
+
+```yaml
+- name: Check the note and the picture
+  id: note
+  uses: octomation/changelog-action@v0.1.2
+  with:
+    command: check
+    source-tag: ${{ inputs.tag || github.ref_name }}
+    notes-url: https://<project site>/changelog/{tag}/
+# then: gh release create "$TAG" --title "${{ steps.note.outputs.title }}" --notes-file "${{ steps.note.outputs.body-file }}", through env
+```
 
 ## 📋 What a project provides
 
@@ -88,7 +105,7 @@ The action reads all of this from the project at the tag. A project agent that s
 - **The description of the repository on GitHub** in the form `<emoji> <what it is>`, such as `📣 Publishes the announcement of a release.`. The emoji and the text become the project's card, and the website of the repository becomes its link when it is a plain https URL with a host name (no quotes, angle brackets, backslashes, spaces or user info). What the schema does not take is left out with a warning: an emoji of more than 8 code points, with an ASCII character, or one Unicode counts as a letter, such as ℹ️; a description with a control character; a website of another form.
 - **A signed release:** an annotated tag, signed and verified by GitHub, and a published, stable GitHub release.
 - **Admission** to the changelog repository (below).
-- **The `changelog` job** in the release workflow, as above. The project's own release check (`release.mjs check`) refuses a slogan over 48 characters before the tag.
+- **The `changelog` job** in the release workflow, as above, and `command: check` before the release is created. The project's own release check (`release.mjs check`) can refuse a slogan over 48 characters before the tag.
 
 ## 🗂️ The record
 
@@ -127,6 +144,7 @@ A sample record, byte for byte as the action writes it:
 - **Types.** The action writes `release` records. The schema also has `milestone` (a step without a release, such as a research milestone or a redesign of a site) and `revival` (a project brought back). A changelog repository writes those by hand with `publisher: "manual"`.
 - **A rerun of the same release** finds its record on any day and changes nothing. If someone has edited the record by hand, it stays as it is, with a warning.
 - **A record of the tag from another commit or repository** is frozen: the action refuses, and only the owner of the changelog repository edits it.
+- **A name belongs to one repository for good.** Before it writes, at the head the commit goes on and again on every retry, the action reads the records of the name, of every type, hand-written ones too; one of another repository refuses.
 
 ## 🏠 What a changelog repository provides
 
@@ -148,7 +166,6 @@ The gate states intent and stops mistakes. It is not an access boundary: anyone 
 
 ```text
 <owner>/<changelog> does not admit reminders from tact-app/reminders. The owner admits it: id="$(gh api repos/tact-app/reminders -q .id)" && … && gh api -X PATCH orgs/<owner>/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org <owner> | jq -e … Then run the job again.
-- **A name belongs to one repository for good.** Before it writes, at the head the commit goes on and again on every retry, the action reads the records of the name, of every type, hand-written ones too; one of another repository refuses.
 ```
 
 The owner of the changelog repository's organization runs the printed command with their own `gh`. It adds the project to `PUB_CHANGELOG`, leaves the repositories the variable is shared with as they are, and reads the variable back to show the entry is there after the write; it does not make two edits at once safe, so one owner edits the registry at a time. Then rerun the failed job (`gh run rerun <run-id> --failed`).
@@ -163,7 +180,7 @@ For an agent that brings an existing project onto the action:
 
 1. Rename `docs/public/og.png` to `docs/public/thumb.png`, together with everything that refers to it: the picture's generator, the `og:image` meta of the site, and workflows. Render it at 2400×1260.
 2. Make sure the repository description on GitHub reads `<emoji> <what it is>`.
-3. Make `release.mjs check` refuse a slogan over 48 characters.
+3. Check the note and the picture with `command: check` before the release is created, and make `release.mjs check` refuse a slogan over 48 characters.
 4. Add the `changelog` job to the release workflow, as in the quick start.
 5. Ask the owner to admit the project to `PUB_CHANGELOG`.
 6. In AGENTS.md, replace any manual announcement step with a pointer to this section and to "What a project provides".

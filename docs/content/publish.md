@@ -89,11 +89,13 @@ It adds `changelog/<date>-<project>-<tag>/index.json` and, when the project has 
 
 ## 8. A race on main
 
-The commit names the head it was built on. When `main` moved in between, the action reads it again, decides again and retries, up to 5 attempts with a growing pause. After the fifth, it refuses and asks for a rerun.
+The commit names the head it was built on. When `main` moved in between, the action reads it again and decides again, the gate and the holder of the name included, then retries, up to 5 attempts with a growing pause. After the fifth, it refuses and asks for a rerun.
+
+What the action checks at the head before the push is what it can see. It does not make two edits of the registry at once safe, nor a change of `PUB_CHANGELOG` while a release of that project runs: the owner of the changelog repository follows [the procedures of the registry](/changelog-repository/#administer-the-registry).
 
 ## 9. A dry run
 
-With `dry-run: true` the action does everything above except the commit: it reads the release, checks the gate and the schema, logs the record and decides. A dry run that would publish ends with the decision `publish`, `changed` false and an empty `commit`.
+With `dry-run: true` the action does everything above except the commit: it reads the release, checks the schema, the gate and the holder of the name, logs the record and decides. Before the release exists, a project checks its note and picture with [`command: check`](/reference/#command-check) instead. A dry run that would publish ends with the decision `publish`, `changed` false and an empty `commit`.
 
 ## 10. The log and the outputs
 

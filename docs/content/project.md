@@ -72,7 +72,7 @@ For an agent that brings an existing project onto the action:
 
 1. Rename `docs/public/og.png` to `docs/public/thumb.png`, together with everything that refers to it: the picture's generator, the `og:image` meta of the site, and workflows. Render it at 2400×1260.
 2. Make sure the repository description on GitHub reads `<emoji> <what it is>`.
-3. Make the project's release check refuse a slogan over 48 characters.
+3. Check the note and the picture with `command: check` before the release is created, and make the project's release check refuse a slogan over 48 characters.
 4. Add the `changelog` job to the release workflow, as in the quick start.
 5. Ask the owner to admit the project to `PUB_CHANGELOG`.
 6. In AGENTS.md, replace any manual announcement step with a pointer to this page.

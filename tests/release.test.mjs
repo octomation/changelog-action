@@ -1,38 +1,51 @@
 // The release of this repository: the version and the newest release note
 // with its picture pass what the action asks of every project, so ci on main
-// catches a bad note before the tag. cd checks the same with
-// scripts/release-note.mjs before the release exists.
+// catches a bad note before the tag. cd checks the same with the action's
+// command check before the release exists.
 
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
-import { vet } from '../scripts/cue.mjs'
-import { checkPicture, readNote } from '../scripts/note.mjs'
-import { canonical, releaseRecord } from '../scripts/record.mjs'
+import { VERSION } from '../scripts/action.mjs'
+import { ensureCue } from '../scripts/cue.mjs'
+import { prepare } from '../scripts/prepare.mjs'
 
-test('package.json is the version of the newest release note', async () => {
-  const { readdirSync } = await import('node:fs')
+const newest = () => {
   const notes = readdirSync(new URL('../docs/content/changelog/', import.meta.url)).filter((f) => /^v\d+\.\d+\.\d+\.md$/.test(f))
-  const newest = notes.map((f) => f.slice(1, -3).split('.').map(Number)).sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])[0].join('.')
-  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.equal(version, newest)
-})
-
-test('the newest release note and the picture of this repository pass what the action asks', async () => {
-  const { readdirSync } = await import('node:fs')
-  const { ensureCue: cueOf } = await import('../scripts/cue.mjs')
-  const notes = readdirSync(new URL('../docs/content/changelog/', import.meta.url)).filter((f) => /^v\d+\.\d+\.\d+\.md$/.test(f))
-  const tag = notes.map((f) => f.slice(0, -3)).sort((a, b) => {
+  return notes.map((f) => f.slice(0, -3)).sort((a, b) => {
     const [x, y] = [a, b].map((t) => t.slice(1).split('.').map(Number))
     return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]
   })[0]
-  const note = readNote(readFileSync(new URL(`../docs/content/changelog/${tag}.md`, import.meta.url), 'utf8'), { tag, at: tag })
-  assert.deepEqual(checkPicture(readFileSync(new URL('../docs/public/thumb.png', import.meta.url))), [])
-  const record = releaseRecord({
-    project: 'changelog-action', emoji: '📣', about: 'Publishes the announcement of a release.', kind: 'action', url: null,
-    repository: 'octomation/changelog-action', repositoryId: 1, tag, sha: '0'.repeat(40), publishedAt: '2026-01-01T00:00:00Z',
-    slogan: note.slogan, description: note.description, notesUrl: null, thumb: true, publisher: `octomation/changelog-action@${tag}`,
-  })
-  assert.deepEqual(vet(await cueOf(), canonical(record), '#Release'), [])
+}
+
+test('package.json is the version of the newest release note', () => {
+  assert.equal(`v${VERSION}`, newest())
+})
+
+test('the newest release note and the picture of this repository pass command check', async () => {
+  const tag = newest()
+  const bodyFile = join(tmpdir(), `changelog-action-release-test-${process.pid}.md`)
+  // the card as cd reads it from GitHub
+  const sourceClient = {
+    rest: async () => ({ id: 1480960522, full_name: 'octomation/changelog-action', description: '📣 Publishes the announcement of a release.', homepage: 'https://changelog-action.octolab.org/' }),
+  }
+  try {
+    const out = await prepare(
+      {
+        workspace: fileURLToPath(new URL('..', import.meta.url)), sourceTag: tag, sourceSha: '', callerRepository: 'octomation/changelog-action', repositoryId: '',
+        project: '', note: 'docs/content/changelog/{tag}.md', thumb: 'docs/public/thumb.png', kind: '', notesUrl: 'https://changelog-action.octolab.org/changelog/{tag}/',
+        githubToken: '', publisher: `octomation/changelog-action@v${VERSION}`, bodyFile,
+      },
+      { sourceClient, cue: await ensureCue(), log: () => {}, warn: (m) => assert.fail(m) },
+    )
+    assert.match(out.title, new RegExp(`^${tag.replaceAll('.', '\\.')} — `))
+    assert.equal(readFileSync(bodyFile, 'utf8'), out.body)
+    assert.equal(out.record.project.kind, 'action')
+  } finally {
+    rmSync(bodyFile, { force: true })
+  }
 })

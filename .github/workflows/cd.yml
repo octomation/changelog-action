@@ -89,22 +89,35 @@ jobs:
             echo "::error::${TAG}: package.json says version ${version}; bump it to ${TAG#v} in the release commit"
             exit 1
           fi
-          # the note and the picture pass what the action asks of every
-          # project, and their record passes the schema: an announcement that
-          # would be refused never gets a release; the title and the body are
-          # read with the action's own parser
-          title="$(node scripts/release-note.mjs "${TAG}" "${RUNNER_TEMP}/notes.md")"
-          echo "title=${title}" >>"${GITHUB_OUTPUT}"
-
-      - name: Publish the release
-        env:
-          TITLE: ${{ steps.tag.outputs.title }}
-        run: |
+          # a dispatch for a tag released before: nothing to check or create,
+          # and a tag before v0.1.2 has no command check
           if gh release view "${TAG}" >/dev/null 2>&1; then
             echo "::notice::${TAG} is already released"
+            echo 'released=true' >>"${GITHUB_OUTPUT}"
           else
-            gh release create "${TAG}" --verify-tag --title "${TITLE}" --notes-file "${RUNNER_TEMP}/notes.md"
+            echo 'released=false' >>"${GITHUB_OUTPUT}"
           fi
+      # the note and the picture pass what the action asks of every project,
+      # and the record they make passes the schema: an announcement that
+      # would be refused never gets a release. The action's own command, at
+      # the tag, with the inputs of the announcement below; it gives the
+      # title and the body of the release, read with the action's parser
+      - name: Check the note and the picture
+        if: steps.tag.outputs.released != 'true'
+        id: note
+        uses: ./
+        with:
+          command: check
+          source-tag: ${{ inputs.tag || github.ref_name }}
+          notes-url: https://changelog-action.octolab.org/changelog/{tag}/
+
+      - name: Publish the release
+        if: steps.tag.outputs.released != 'true'
+        env:
+          TITLE: ${{ steps.note.outputs.title }}
+          BODY_FILE: ${{ steps.note.outputs.body-file }}
+        run: |
+          gh release create "${TAG}" --verify-tag --title "${TITLE}" --notes-file "${BODY_FILE}"
       - name: Verify the release
         run: |
           gh release view "${TAG}" --json isImmutable,isDraft -q 'if .isImmutable and (.isDraft | not) then "immutable" else error("not an immutable published release") end'

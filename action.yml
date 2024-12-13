@@ -6,7 +6,8 @@ description: >-
   heading of the release note, its description, the card from the
   repository's description on GitHub), checked against the action's schema
   and committed once the changelog repository admits the project. Run it from
-  the release workflow after the release is published.
+  the release workflow after the release is published; command check runs the
+  same on the note and the picture of the workspace before the release exists.
 author: OctoLab
 
 branding:
@@ -14,29 +15,40 @@ branding:
   color: purple
 
 inputs:
+  command:
+    description: >-
+      publish announces a published release; check builds the record a
+      release would get from the note and the picture of the workspace and
+      checks it, before the release exists, with no changelog repository.
+    required: false
+    default: publish
   token:
     description: >-
       Token with contents write access to the changelog repository; it also
       reads the organization variable PUB_CHANGELOG that admits projects to it.
-    required: true
+      Needed by publish.
+    required: false
   catalog-repository:
-    description: The changelog repository to publish into, owner/name.
-    required: true
+    description: The changelog repository to publish into, owner/name. Needed by publish.
+    required: false
   project:
     description: >-
       The project's name in the changelog repository, kebab-case. The
       repository name by default.
     required: false
   source-tag:
-    description: The release tag, vX.Y.Z; the release must be published on GitHub.
+    description: The release tag, vX.Y.Z; publish needs the release published on GitHub.
     required: false
     default: ${{ github.ref_name }}
   note:
-    description: The release note at the tag; {tag} stands for the tag.
+    description: The release note at the tag, in the workspace for check; {tag} stands for the tag.
     required: false
     default: docs/content/changelog/{tag}.md
   thumb:
-    description: The picture of the project at the tag, PNG of 2400x1260 or 1200x630, at most 2 MiB; empty for none.
+    description: >-
+      The picture of the project at the tag, PNG of 2400x1260 or 1200x630, at
+      most 2 MiB; empty for none. publish goes without a picture that fails,
+      check fails.
     required: false
     default: docs/public/thumb.png
   kind:
@@ -52,14 +64,14 @@ inputs:
     required: false
     default: ${{ github.token }}
   dry-run:
-    description: Build, check and log the record without writing it.
+    description: Build, check and log the record without writing it; publish only.
     required: false
     default: 'false'
 
 outputs:
   decision:
     description: >-
-      What the run did: publish (wrote the record), unchanged (the changelog
+      What publish did: publish (wrote the record), unchanged (the changelog
       repository announces the release already), skip (a prerelease).
   changed:
     description: Whether this run wrote a commit.
@@ -69,6 +81,12 @@ outputs:
     description: The path of the record in the changelog repository.
   project:
     description: The project's name in the changelog repository.
+  title:
+    description: The heading of the release note, the title of the GitHub release; check only.
+  body-file:
+    description: >-
+      A file that holds the release note after its heading, the body of the
+      GitHub release; check only.
 
 runs:
   using: node24

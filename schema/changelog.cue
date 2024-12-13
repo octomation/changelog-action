@@ -5,17 +5,19 @@
 //   cue vet -c -d '#Release' schema/changelog.cue index.json
 //
 // Vet a record with the definition of its type (#Release, #Milestone,
-// #Revival): #Record reports a failure as an empty disjunction.
+// #Revival): #Record reports a failure as an empty disjunction. Every key is
+// required: a record says null where it has nothing to say.
 // changelog-action writes releases and checks every record it writes against
 // #Release before the commit. A changelog repository accepts records of every
-// type and checks them with a pinned copy of this file: the action owns the
-// contract, the repository follows it.
+// type and checks them with the package of the action at the version it pins:
+// the action owns the contract, the repository follows it.
 //
-// What CUE cannot see, a changelog repository checks across its records:
-// the directory is <UTC day of published_at>-<project.name>-<key>, where the
-// key is the tag, the milestone or "revived"; one project.name belongs to one
-// repository_id; a record published by the action is admitted by the
-// repository's PUB_CHANGELOG.
+// What CUE cannot see, `changelog-action check` (scripts/check.mjs) checks
+// across the records: the directory is <UTC day of published_at>-<project.name>-<key>,
+// where the key is the tag, the milestone or "revived", and holds index.json
+// and the picture only; thumb matches the picture; one project.name belongs
+// to one repository_id, for good; a record published by the action is
+// admitted by the repository's PUB_CHANGELOG.
 package changelog
 
 import (

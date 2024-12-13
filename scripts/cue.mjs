@@ -72,19 +72,27 @@ export async function ensureCue({ env = process.env, fetcher = fetch } = {}) {
   return bin
 }
 
-// vet checks a record against a definition of the schema and returns the
-// problems cue reports, empty when it passes.
+// vetFiles checks record files against a definition of the schema in one
+// run of cue and returns the problems it reports, empty when they pass.
+export function vetFiles(cue, files, definition) {
+  try {
+    execFileSync(cue, ['vet', '-c', '-d', definition, SCHEMA, ...files], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    return []
+  } catch (err) {
+    if (err.status === undefined || err.status === null) throw err
+    const text = `${err.stderr || ''}${err.stdout || ''}`.trim()
+    return text ? text.split('\n') : [`cue vet exited with ${err.status}`]
+  }
+}
+
+// vet checks the text of a record against a definition of the schema and
+// returns the problems cue reports, empty when it passes.
 export function vet(cue, record, definition = '#Release') {
   const dir = mkdtempSync(join(tmpdir(), 'changelog-record-'))
   try {
     const file = join(dir, 'index.json')
     writeFileSync(file, record)
-    execFileSync(cue, ['vet', '-c', '-d', definition, SCHEMA, file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-    return []
-  } catch (err) {
-    if (err.status === undefined || err.status === null) throw err
-    const text = `${err.stderr || ''}${err.stdout || ''}`.replaceAll(dir, '.').trim()
-    return text ? text.split('\n') : [`cue vet exited with ${err.status}`]
+    return vetFiles(cue, [file], definition).map((line) => line.replaceAll(dir, '.'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "type": "milestone",
+  "project": {
+    "name": "reminders",
+    "emoji": "\ud83d\udcc5",
+    "about": "AI-native reminders in an Obsidian vault.",
+    "url": "https://reminders.octolab.org/",
+    "kind": "service"
+  },
+  "repository": "tact-app/reminders",
+  "repository_id": 1477481831,
+  "milestone": "started",
+  "published_at": "2026-11-30T10:00:00Z",
+  "slogan": "Reminders started",
+  "description": null,
+  "links": {
+    "page": null
+  },
+  "thumb": null,
+  "publisher": "manual"
+}

@@ -23,7 +23,7 @@ docs/public/thumb.png   the picture of the project, rendered from docs/scripts/t
 .github/settings.json   the Pages domain, with HTTPS enforced
 ```
 
-The action has no npm dependencies and no build. The site in `docs/` has dependencies of its own, in `docs/package.json`; the action never loads them. Node 22 or later locally, with cue v0.18.0 on `PATH`; if it is missing, the tests download it like the action does.
+The action has no npm dependencies and no build. The package (`files`) is `bin/`, `examples/`, `schema/` and `scripts/`: a changelog repository pins it and runs `changelog-action check`. The site in `docs/` has dependencies of its own, in `docs/package.json`; the action never loads them. Node 22 or later locally, with cue v0.18.0 on `PATH`; if it is missing, the tests download it like the action does.
 
 ## Checks
 
@@ -85,6 +85,7 @@ Immutable releases are on: once a release is published, its tag can't be moved o
    - Front matter `title` and `description`, then the heading `# vX.Y.Z — Slogan.` (slogan at most 48 characters), then what changes for the callers.
    - The announcement takes its slogan and description from this file.
    - Set `version` in `package.json`, update the version label in `docs/scripts/thumb.html`, and re-render `docs/public/thumb.png` (2400×1260): `PLAYWRIGHT_CHANNEL=chrome node docs/scripts/thumb.mjs`.
+   - Rewrite the example, whose `publisher` is the version: `UPDATE_EXAMPLES=1 npm test`.
    - Bring the site along: the note's label in `docs/content/changelog/_meta.js`, a card on top of `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), and every pin of the previous version; only old notes and changelog cards may keep it: `grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components`. Pages that describe a changed input, output, decision or message change with it; run the docs build of the Checks.
 3. Write the tag annotation to a file outside the repository, following the previous tag.
 4. Tag, then push the note's commit together with the tag:

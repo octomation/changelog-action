@@ -4,12 +4,18 @@
   "version": "0.1.1",
   "description": "Publishes the announcement of a release",
   "files": [
-    "schema/"
+    "bin/",
+    "examples/",
+    "schema/",
+    "scripts/"
   ],
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
+  },
+  "bin": {
+    "changelog-action": "bin/changelog-action.mjs"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs"

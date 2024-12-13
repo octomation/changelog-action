@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "type": "release",
+  "project": {
+    "name": "reminders",
+    "emoji": "\ud83d\udcc5",
+    "about": "AI-native reminders in an Obsidian vault.",
+    "kind": "service",
+    "url": "https://reminders.octolab.org/"
+  },
+  "repository": "tact-app/reminders",
+  "repository_id": 1477481831,
+  "tag": "v0.1.1",
+  "sha": "0123456789abcdef0123456789abcdef01234567",
+  "published_at": "2026-12-03T09:12:44Z",
+  "slogan": "Deadline windows for you and your agents",
+  "description": "Track active deadlines in a local Markdown vault.",
+  "links": {
+    "release": "https://github.com/tact-app/reminders/releases/tag/v0.1.1",
+    "notes": "https://reminders.octolab.org/changelog/v0.1.1/"
+  },
+  "thumb": "thumb.png",
+  "publisher": "octomation/changelog-action@v0.1.1"
+}

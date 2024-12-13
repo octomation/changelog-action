@@ -4,6 +4,7 @@
 // built from the project at the tag and checked against schema/changelog.cue
 // before anything is written. No clone, no branch. See README.md.
 
+import { placeProblems } from './check.mjs'
 import { ensureCue, vet } from './cue.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { admitted } from './gate.mjs'
@@ -217,12 +218,16 @@ export async function publish(opts, deps = {}) {
   if (gate.status !== 'admitted') refuse(gate.reason)
   log(`${catalog} admits ${project} from ${caller}`)
 
-  // the schema, before anything is written
+  // the record against the schema and the rules of check, before anything is
+  // written: what the changelog repository checks, the action checks first
+  const name = recordDir(dayOf(record.published_at), project, tag).slice(ROOT.length + 1)
+  const placed = placeProblems(name, record, thumb ? [RECORD_FILE, PICTURE_FILE] : [RECORD_FILE], thumb)
+  if (placed.length) refuse(`the record does not pass the check of a changelog repository: ${placed.join('; ')}`)
   const cue = deps.cue || (await ensureCue())
   const problems = (deps.vet || vet)(cue, bytes.toString('utf8'), '#Release')
   if (problems.length) refuse(`the record does not pass schema/changelog.cue:\n${problems.join('\n')}`)
 
-  const dir = recordDir(dayOf(record.published_at), project, tag)
+  const dir = `${ROOT}/${name}`
   const recordPath = `${dir}/${RECORD_FILE}`
   log(`${caller} ${tag} → ${catalog} ${recordPath}:\n${bytes.toString('utf8').trimEnd()}`)
   if (thumb) log(`${dir}/${PICTURE_FILE}: ${thumb.length} bytes`)

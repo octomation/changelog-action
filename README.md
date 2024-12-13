@@ -131,8 +131,9 @@ A sample record, byte for byte as the action writes it:
 ## 🏠 What a changelog repository provides
 
 - **A branch `main`** that the action commits to. A push to it deploys whatever the repository serves.
-- **The schema.** Records follow `schema/changelog.cue` of the action version the repository pins. One way to pin it is an npm dependency on a tag, `"changelog-action": "github:octomation/changelog-action#vX.Y.Z"`, which installs `schema/` alone and which Dependabot bumps; the lockfile holds the commit. The repository vets every record with the definition of its type and checks what CUE cannot see:
-  - the directory name matches the record;
+- **The schema and its check.** Records follow `schema/changelog.cue` of the action version the repository pins, as an npm dependency on a tag, `"changelog-action": "github:octomation/changelog-action#vX.Y.Z"`, which Dependabot bumps; the lockfile holds the commit. The package ships the check, and the repository runs it before its build, in CI with `PUB_CHANGELOG: ${{ vars.PUB_CHANGELOG }}` in the environment: `npx changelog-action check --gate required`. It vets every record with the definition of its type and checks what CUE cannot see, with the functions the action runs before it writes:
+  - a record directory holds `index.json` and an optional `thumb.png`, and its name matches the record;
+  - `thumb` matches the picture, and the picture is a PNG of 2400×1260 or 1200×630, at most 2 MiB;
   - one project name belongs to one repository id;
   - a record whose publisher is not `manual` is admitted by `PUB_CHANGELOG`.
 - **The gate.** An organization variable `PUB_CHANGELOG` holds a JSON object of project name to repository id. It is shared with the changelog repository alone (`visibility: selected`), for example `{"tool":123456789}`. Because the gate keys on the id, a moved or renamed repository stays admitted.

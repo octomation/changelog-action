@@ -13,7 +13,7 @@ In this order, by the owner of the changelog repository's organization:
 
 1. Create a GitHub App with the repository permissions Contents: write and Variables: read, and install it on the changelog repository alone.
 2. Give its client id and private key to the projects as organization secrets, such as `RELEASER_CLIENT_ID` and `RELEASER_KEY`; a project's changelog job [mints a token](/quick-start/#5-the-job) with them.
-3. Pin the schema and vet the records in the repository's own build ([below](#the-schema)).
+3. Pin the package and run its check in the repository's own build ([below](#the-check)).
 4. Admit the first project. This creates `PUB_CHANGELOG`, shared with the changelog repository alone; for a project `tool` of `acme/tool` and a changelog repository `acme/changelog`:
 
    ```sh
@@ -28,15 +28,39 @@ The action commits to the branch `main`, through the GitHub API. A push to it de
 
 ## The schema
 
-Records follow `schema/changelog.cue` of the action version the repository pins. One way to pin it is an npm dependency on a tag, `"changelog-action": "github:octomation/changelog-action#v0.1.1"`, which installs `schema/` alone and which Dependabot bumps; the lockfile holds the commit.
+Records follow `schema/changelog.cue` of the action version the repository pins. Every key of a record is required, `null` where the record has nothing to say; a URL is https with a host name and the plain characters only; an emoji holds no ASCII. [The record](/record/) has the fields.
 
-The repository vets every record with the definition of its type (`#Release`, `#Milestone` or `#Revival`, see [the record](/record/#vet-a-record)) and checks what CUE cannot see:
+## The check
 
-- the directory name matches the record;
-- one project name belongs to one repository id;
-- a record whose publisher is not `manual` is admitted by `PUB_CHANGELOG`.
+The package of the action ships the check a changelog repository runs, so that the repository writes none of its rules itself. Pin the package as an npm dependency on a tag, which Dependabot bumps and whose commit the lockfile holds:
 
-A change of the schema that a changelog repository must follow, such as a new required field, a narrower rule or a new type, is a new minor version of the action before 1.0.
+```json
+"devDependencies": {
+  "changelog-action": "github:octomation/changelog-action#v0.1.2"
+}
+```
+
+It installs `bin/`, `schema/`, `scripts/` and `examples/`, and the command `changelog-action`. Run it before the build, in CI with the variable:
+
+```yaml
+- name: Check the changelog
+  env:
+    PUB_CHANGELOG: ${{ vars.PUB_CHANGELOG }}
+  run: npx changelog-action check --gate required
+```
+
+`changelog-action check [--root DIR] [--gate required]` checks the records under `DIR/changelog/`, the current directory by default:
+
+- each `index.json` against the definition of its type, `#Release`, `#Milestone` or `#Revival`, with cue v0.18.0: the one on `PATH`, or the pinned release downloaded and checked by its sha256;
+- a record directory holds `index.json` and an optional `thumb.png`, nothing else, and `changelog/` holds only record directories;
+- the directory is `<UTC day of published_at>-<project.name>-<key>`, the key being the tag, the milestone or `revived`;
+- `thumb` is `thumb.png` exactly when the picture is there, and the picture is a PNG of 2400×1260 or 1200×630, at most 2 MiB;
+- one `project.name` belongs to one `repository_id`, across all records;
+- with `PUB_CHANGELOG` in the environment, every record whose publisher is not `manual` is admitted for its `repository_id`. Without the variable the admission is not checked, with a note; `--gate required` makes that a failure, as it should be in CI.
+
+It prints `changelog: <n> records, <m> projects` and exits 0, or lists the problems on stderr and exits 1; a usage error exits 2. The action runs the same functions on the record it is about to write, so a publication that passes the action passes the check.
+
+`examples/changelog/` is a changelog as the action writes it, a release with its picture and a hand-written milestone, kept current by the action's tests: a changelog repository can test its own build on it.
 
 ## The gate
 

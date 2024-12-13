@@ -81,3 +81,22 @@ One commit on `main` of the changelog repository, signed by GitHub, with `change
 ## cue
 
 The action checks the record with cue v0.18.0. It uses `cue` on `PATH` when it is that version; otherwise it downloads the release for Linux or macOS, on amd64 or arm64, and checks it against the pinned sha256. Other platforms are refused.
+
+## changelog-action check
+
+The package ships the check a changelog repository runs on its records; see [the changelog repository](/changelog-repository/#the-check).
+
+```sh
+npx changelog-action check [--root DIR] [--gate required]
+```
+
+| Flag | What it is |
+|:--|:--|
+| `--root DIR` | The root of the changelog repository: the records are under `DIR/changelog/`. The current directory by default. |
+| `--gate required` | Fail when `PUB_CHANGELOG` is not in the environment. Without it, the admission is checked only when the variable is there. |
+
+| Code | When |
+|:--|:--|
+| 0 | the records pass; a note on stderr when the admission was not checked |
+| 1 | a problem, each on its own line on stderr; or cue is not available |
+| 2 | a usage error |

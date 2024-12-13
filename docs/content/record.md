@@ -95,10 +95,11 @@ Vet a record with the definition of its type: `#Record`, the union of the three,
 cue vet -c -d '#Release' schema/changelog.cue index.json
 ```
 
-What CUE cannot see, a changelog repository checks across its records:
+What CUE cannot see, a changelog repository checks across its records with [`changelog-action check`](/changelog-repository/#the-check), which also vets each record by its type:
 
-- the directory is `<UTC day of published_at>-<project.name>-<key>`, where the key is the tag, the milestone or `revived`;
-- one `project.name` belongs to one `repository_id`;
+- the directory is `<UTC day of published_at>-<project.name>-<key>`, where the key is the tag, the milestone or `revived`, and holds `index.json` and an optional `thumb.png`;
+- `thumb` is `thumb.png` exactly when the picture is there, and the picture passes the rule of [the picture](/project/#the-picture);
+- one `project.name` belongs to one `repository_id`, for good;
 - a record published by the action is admitted by the repository's `PUB_CHANGELOG`.
 
 ## Frozen records

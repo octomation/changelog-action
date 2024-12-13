@@ -17,18 +17,18 @@ The note lives at `docs/content/changelog/vX.Y.Z.md`, or at the path given by th
 - **`description`** is one line of at most 400 characters; runs of whitespace collapse to one space. Without it, the record's `description` is `null`.
 - **The body** is not announced: the record links to the GitHub release, and to the note itself through `notes-url` when the project's site shows it.
 
-The note of changelog-action v0.1.1 is an example:
+The note of changelog-action v0.1.2 is an example:
 
 ```md
 ---
-title: v0.1.1 — Admitting a project keeps the registry.
-description: The command that a refusal prints to admit a project now keeps the repositories PUB_CHANGELOG is shared with, and never overwrites a registry that already exists.
+title: v0.1.2 — The check ships with the contract.
+description: A changelog repository runs the action's own check of its records, the schema requires every key it describes, a name belongs to one repository for good, and a project checks its note before the release exists.
 ---
 
-# v0.1.1 — Admitting a project keeps the registry.
+# v0.1.2 — The check ships with the contract.
 ```
 
-A project's own release check can refuse a slogan over 48 characters before the tag, so that the announcement is never refused after the release is out.
+Check the note and the picture before the release exists with the action's own [`command: check`](/reference/#command-check) in the release workflow: it builds the record the release would get and checks it as the announcement will, so that the announcement is never refused after the release is out. A project's own release check can also refuse a slogan over 48 characters before the tag.
 
 ## The picture
 

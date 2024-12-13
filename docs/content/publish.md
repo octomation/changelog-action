@@ -82,7 +82,7 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Publisher: octomation/changelog-action@v0.1.1
+Publisher: octomation/changelog-action@v0.1.2
 ```
 
 It adds `changelog/<date>-<project>-<tag>/index.json` and, when the project has a picture, `thumb.png` next to it.

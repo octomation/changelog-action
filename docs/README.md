@@ -1,6 +1,6 @@
 # changelog-action documentation
 
-An English site for changelog-action v0.1.1: a landing page that plays one release from the tag to its record in a changelog repository, the guides of a project and of a changelog repository, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
+An English site for changelog-action v0.1.2: a landing page that plays one release from the tag to its record in a changelog repository, the guides of a project and of a changelog repository, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
 
 The release notes in `content/changelog/` and the picture `public/thumb.png` are also read by the release workflow: keep their paths.
 
@@ -44,7 +44,7 @@ For a production server: `npm run build`, then `npm start`.
 | `content/reference.md` | Inputs and outputs of `action.yml`, the step summary, the exit codes, the commit, the tokens and cue |
 | `content/troubleshooting.md` | Every refusal, warning and notice of the action, quoted, with its fix |
 | `content/changelog/index.mdx` | Release overview |
-| `content/changelog/v0.1.1.md` | The release notes, also the GitHub release body and the source of the announcement: front matter `title` and `description`, then the heading `# vX.Y.Z — Slogan.` (see the root `AGENTS.md`). The site renders the heading once: Nextra uses the front matter `title` for the page title only |
+| `content/changelog/v0.1.2.md` | The release notes, also the GitHub release body and the source of the announcement: front matter `title` and `description`, then the heading `# vX.Y.Z — Slogan.` (see the root `AGENTS.md`). The site renders the heading once: Nextra uses the front matter `title` for the page title only |
 | `content/**/_meta.js` | Navigation order and labels |
 | `navigation.mjs` | Release groups in the sidebar; keeps published release URLs unchanged |
 | `app/globals.css` | Shared styles, byte-identical to octopot/indexit |

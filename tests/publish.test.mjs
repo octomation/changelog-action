@@ -268,3 +268,15 @@ test('the project input must be kebab-case', async () => {
 test('schema/changelog.cue is the file the action vets with', () => {
   assert.match(readFileSync(new URL('../schema/changelog.cue', import.meta.url), 'utf8'), /^package changelog$/m)
 })
+
+test('a website the schema would refuse is left out with a warning; such a notes-url is a usage error', async () => {
+  for (const homepage of ['https:///', 'https://x/"><b>']) {
+    const w = world({ repo: { id: CALLER_ID, full_name: CALLER, description: '📅 Reminders.', homepage } })
+    const { result, warnings } = run(w)
+    await result
+    const record = JSON.parse(Buffer.from(w.commits[0].fileChanges.additions[0].contents, 'base64').toString('utf8'))
+    assert.equal(record.project.url, null)
+    assert.match(warnings.join('\n'), /is not a plain https URL with a host; the card goes without one/)
+  }
+  await assert.rejects(run(world(), { notesUrl: 'https:///{tag}' }).result, (err) => err.constructor.name === 'UsageError')
+})

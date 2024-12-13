@@ -105,6 +105,7 @@ export function readNote(text, { tag, at }) {
   const slogan = sloganOf(h.title, tag)
   if (slogan === null) refuse(`${at}: the heading "${h.title}" is not "${tag} — Slogan."`)
   if (!slogan) refuse(`${at}: the heading has no slogan after "${tag} —"`)
+  if (LINE_BREAKERS.test(slogan)) refuse(`${at}: the heading holds a control character`)
   if ([...slogan].length > MAX_SLOGAN) refuse(`${at}: the slogan "${slogan}" is ${[...slogan].length} characters, the limit is ${MAX_SLOGAN}`)
   if (fields.title !== undefined && fields.title !== h.title) refuse(`${at}: the title "${fields.title}" of the front matter differs from the heading "${h.title}"`)
   let description = fields.description === undefined ? null : oneLine(fields.description)
@@ -134,15 +135,24 @@ export function checkPicture(bytes) {
 }
 
 // emojiFits tells whether the schema takes an emoji: at most 8 code points,
-// no letters, digits, spaces or controls (ℹ️ is a letter to Unicode).
-export const emojiFits = (e) => [...e].length <= 8 && !/[\p{L}\p{N}\p{Z}\p{Cc}]/u.test(e)
+// no ASCII, letters, digits, spaces or controls (ℹ️ is a letter to Unicode,
+// the keycap #️⃣ holds an ASCII #).
+export const emojiFits = (e) => [...e].length <= 8 && !/[\x00-\x7f\p{L}\p{N}\p{Z}\p{Cc}]/u.test(e)
+
+// LINE_BREAKERS are what the schema keeps out of one-line texts besides runs
+// of whitespace, which oneLine collapses.
+const LINE_BREAKERS = /[\p{Cc}\u2028\u2029]/u
 
 // cardOf reads the card of a project from the description of its repository,
 // "<emoji> <text>": the emoji is the first grapheme when it is a pictograph.
-// dropped is an emoji the schema would refuse, left out of the card.
+// dropped is an emoji the schema would refuse, left out of the card;
+// unreadable is a description with a control character, left out whole.
 export function cardOf(description) {
+  // a control character that is not whitespace stays after oneLine: the
+  // schema refuses it, so the card goes without the text
   const text = oneLine(description ?? '')
   if (!text) return { emoji: null, about: null }
+  if (LINE_BREAKERS.test(text)) return { emoji: null, about: null, unreadable: true }
   const [first] = new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)
   const grapheme = first.segment
   if (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(grapheme)) {

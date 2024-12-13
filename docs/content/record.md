@@ -61,6 +61,8 @@ A sample record, byte for byte as the action writes it:
 
 `publisher` is the action's own version, from its `package.json`, whatever ref the workflow pins.
 
+Every key is required, in every type: a record says `null` where it has nothing to say, and never leaves a key out. A URL, `project.url`, `links.notes` or `links.page`, is https with a host name and the plain characters only: no quotes, angle brackets, backslashes, spaces, controls or user info; it may hold `& ; $ ( )`, so a site escapes it in HTML. An emoji holds no ASCII, letters, digits, spaces or controls, and at most 8 code points. The action leaves out of the card what the schema would refuse, with a warning.
+
 ## The path
 
 The record lives in `changelog/<date>-<project>-<tag>/`, where `<date>` is the UTC day of `published_at`: `changelog/2026-12-03-reminders-v0.1.1/` above. The action finds the record of a project and tag on any day, so a rerun on another day finds the same record.

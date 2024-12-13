@@ -65,7 +65,7 @@ To announce a tag later, for example one released before the job existed, dispat
 | `note` | `docs/content/changelog/{tag}.md` | The release note at the tag. |
 | `thumb` | `docs/public/thumb.png` | The picture at the tag; empty for none. |
 | `kind` | `action` for `*-action`, else none | `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. |
-| `notes-url` | none | Where the project's own site shows the release note, https; `{tag}` stands for the tag. |
+| `notes-url` | none | Where the project's own site shows the release note, a plain https URL with a host; `{tag}` stands for the tag. |
 | `github-token` | `github.token` | Reads the project's repository and release. |
 | `dry-run` | `false` | Builds, checks and logs the record without writing it. |
 
@@ -85,7 +85,7 @@ The action reads all of this from the project at the tag. A project agent that s
   - Front matter is optional. The action reads only `title` and `description`, which must be plain one-line values: no block scalars, no `null`. Other keys are skipped. A `title` must equal the heading. A `description` is one line of at most 400 characters; runs of spaces collapse to one.
   - The body is not announced: the record links to the GitHub release, and to the note on the project's site when `notes-url` is set.
 - **One picture, `docs/public/thumb.png`.** It is a PNG of exactly 2400×1260 (or 1200×630), at most 2 MiB. The same file is the `og:image` of the project's site. Without it, or with a picture that fails the check, the announcement goes out without a picture and with a warning.
-- **The description of the repository on GitHub** in the form `<emoji> <what it is>`, such as `📣 Publishes the announcement of a release.`. The emoji and the text become the project's card, and an https homepage of the repository becomes its link. An emoji the schema does not take (one of more than 8 code points, or one Unicode counts as a letter, such as ℹ️) is left out with a warning.
+- **The description of the repository on GitHub** in the form `<emoji> <what it is>`, such as `📣 Publishes the announcement of a release.`. The emoji and the text become the project's card, and the website of the repository becomes its link when it is a plain https URL with a host name (no quotes, angle brackets, backslashes, spaces or user info). What the schema does not take is left out with a warning: an emoji of more than 8 code points, with an ASCII character, or one Unicode counts as a letter, such as ℹ️; a description with a control character; a website of another form.
 - **A signed release:** an annotated tag, signed and verified by GitHub, and a published, stable GitHub release.
 - **Admission** to the changelog repository (below).
 - **The `changelog` job** in the release workflow, as above. The project's own release check (`release.mjs check`) refuses a slogan over 48 characters before the tag.
@@ -122,7 +122,8 @@ A sample record, byte for byte as the action writes it:
 ```
 
 - **Path.** The record lives in `changelog/<date>-<project>-<tag>/`, where `<date>` is the UTC day of `published_at`.
-- **Encoding.** The JSON is in canonical form: two-space indentation, keys in a fixed order, every character from U+007F on escaped as `\uXXXX`. Anything absent is `null`.
+- **Encoding.** The JSON is in canonical form: two-space indentation, keys in a fixed order, every character from U+007F on escaped as `\uXXXX`. Every key is required: anything absent is `null`.
+- **URLs and the emoji.** A URL is https with a host name and the plain characters only; an emoji holds no ASCII, letters, digits, spaces or controls.
 - **Types.** The action writes `release` records. The schema also has `milestone` (a step without a release, such as a research milestone or a redesign of a site) and `revival` (a project brought back). A changelog repository writes those by hand with `publisher: "manual"`.
 - **A rerun of the same release** finds its record on any day and changes nothing. If someone has edited the record by hand, it stays as it is, with a warning.
 - **A record of the tag from another commit or repository** is frozen: the action refuses, and only the owner of the changelog repository edits it.

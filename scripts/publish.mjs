@@ -10,7 +10,7 @@ import { admitted } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
 import { cardOf, checkPicture, readNote } from './note.mjs'
 import {
-  canonical, dayOf, kindOf, matchesKey, NAME, PICTURE_FILE, PRERELEASE, RECORD_FILE, recordDir, releaseRecord, ROOT, STABLE, toSecond,
+  canonical, dayOf, kindOf, matchesKey, NAME, PICTURE_FILE, plainURL, PRERELEASE, RECORD_FILE, recordDir, releaseRecord, ROOT, STABLE, toSecond,
 } from './record.mjs'
 
 export const ATTEMPTS = 5
@@ -102,6 +102,18 @@ async function existingDirs(rest, catalog, head, project, key) {
 
 // --- publish ------------------------------------------------------------------------
 
+// cardFrom reads the card of a project from its repository on GitHub: what
+// the schema would refuse is left out with a warning, never refused.
+export function cardFrom(repo, caller, warn) {
+  const card = cardOf(repo.description)
+  if (card.unreadable) warn(`${caller}: the description on GitHub holds a control character; the card goes without it`)
+  else if (card.dropped) warn(`${caller}: the emoji ${card.dropped} of the description is not one the schema takes; the card goes without one`)
+  else if (!card.emoji) warn(`${caller}: the description on GitHub does not start with an emoji; the card goes without one`)
+  const homepage = repo.homepage || ''
+  if (homepage && !plainURL(homepage)) warn(`${caller}: the website ${JSON.stringify(homepage)} is not a plain https URL with a host; the card goes without one`)
+  return { emoji: card.emoji, about: card.about, url: plainURL(homepage) ? homepage : null }
+}
+
 // build reads everything a record needs from the project at its tag and
 // returns { record, bytes, thumb } or { skip }.
 export async function build(opts, deps = {}) {
@@ -137,19 +149,16 @@ export async function build(opts, deps = {}) {
     }
   }
 
-  const card = cardOf(repo.description)
-  if (card.dropped) warn(`${caller}: the emoji ${card.dropped} of the description is not one the schema takes; the card goes without one`)
-  else if (!card.emoji) warn(`${caller}: the description on GitHub does not start with an emoji; the card goes without one`)
-  const homepage = /^https:\/\/\S+$/.test(repo.homepage || '') ? repo.homepage : null
+  const { emoji, about, url } = cardFrom(repo, caller, warn)
   const notesUrl = opts.notesUrl ? opts.notesUrl.replaceAll('{tag}', tag) : null
-  if (notesUrl && !/^https:\/\/\S+$/.test(notesUrl)) throw new UsageError(`notes-url ${notesUrl} is not an https URL`)
+  if (notesUrl && !plainURL(notesUrl)) throw new UsageError(`notes-url ${notesUrl} is not a plain https URL with a host`)
 
   const record = releaseRecord({
     project: opts.project,
-    emoji: card.emoji,
-    about: card.about,
+    emoji,
+    about,
     kind: opts.kind || kindOf(caller.split('/')[1]),
-    url: homepage,
+    url,
     repository: repo.full_name || caller,
     repositoryId: repo.id,
     tag,

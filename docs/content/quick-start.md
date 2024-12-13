@@ -32,7 +32,7 @@ Render `docs/public/thumb.png`, a PNG of exactly 2400×1260 (or 1200×630), at m
 
 ## 3. The card
 
-Set the description of the repository on GitHub to `<emoji> <what it is>`, such as `📣 Publishes the announcement of a release.`. The emoji and the text become the project's card, and an https homepage of the repository becomes its link.
+Set the description of the repository on GitHub to `<emoji> <what it is>`, such as `📣 Publishes the announcement of a release.`. The emoji and the text become the project's card, and the website of the repository, a plain https URL with a host name, becomes its link.
 
 ## 4. The admission
 

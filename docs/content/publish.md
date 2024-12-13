@@ -31,19 +31,13 @@ Everything else is read at the commit the verified tag points to, not at the tag
 
 - **The release note**, the `note` input with `{tag}` replaced: the slogan from its first level-one heading and the description from its front matter. A missing note, or a note that breaks a rule, is refused; [What a project provides](/project/#the-release-note) lists the rules.
 - **The picture**, the `thumb` input: a PNG of 2400×1260 or 1200×630, at most 2 MiB. A missing picture, or one that fails the check, is left out with a warning; an empty `thumb` asks for none.
-- **The card**, from the description of the repository on GitHub: the emoji and the text. The repository's homepage becomes the project's `url` when it is https.
+- **The card**, from the description of the repository on GitHub: the emoji and the text. The repository's website becomes the project's `url` when it is a plain https URL with a host name, as the schema's `#URL` takes it and the URL parser reads it. What the schema would refuse is left out with a warning, never refused: an emoji it does not take, a description with a control character, a website of another form.
 - **The kind**: the `kind` input, or `action` for a repository named `*-action`, else none.
-- **The notes link**: `notes-url` with `{tag}` replaced, which must be https.
+- **The notes link**: `notes-url` with `{tag}` replaced, which must be a plain https URL with a host name; another one is a usage error.
 
-## 4. The gate
+## 4. The schema and the check
 
-Before anything is written, the action asks the changelog repository whether it admits the project. With `token`, it reads the organization variables shared with the changelog repository and looks for `PUB_CHANGELOG`, a JSON object of project name to repository id. The project is admitted when its name maps to the id of the repository that runs the release.
-
-Anything else refuses: no such variable, a value that isn't such an object, the name missing or mapped to another id, or variables that can't be read. A refusal of an unknown project ends with the command that admits it. [The changelog repository](/changelog-repository/#the-gate) explains the variable, and [Troubleshooting](/troubleshooting/#the-gate) quotes every refusal.
-
-## 5. The schema
-
-The record is checked against `#Release` of `schema/changelog.cue` with cue v0.18.0, before anything is written:
+The record is checked before anything is written. First by the rules a changelog repository checks with [`changelog-action check`](/changelog-repository/#the-check), the same functions: the directory, the files and the picture. Then against `#Release` of `schema/changelog.cue` with cue v0.18.0:
 
 ```sh
 cue vet -c -d '#Release' schema/changelog.cue index.json

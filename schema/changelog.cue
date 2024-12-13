@@ -29,17 +29,17 @@ import (
 // A stable release of a project, published by its release workflow.
 #Release: {
 	_common
-	type: "release"
+	type!: "release"
 	// The stable tag; the key of the record in its path.
-	tag: #Tag
-	repository: string
+	tag!: #Tag
+	repository!: string
 	// The commit the tag points to.
-	sha: =~"^[0-9a-f]{40}$"
-	links: {
+	sha!: =~"^[0-9a-f]{40}$"
+	links!: {
 		// The GitHub release.
-		release: "https://github.com/\(repository)/releases/tag/\(tag)"
+		release!: "https://github.com/\(repository)/releases/tag/\(tag)"
 		// The release note on the project's own site, if it has one.
-		notes: #URL | null
+		notes!: #URL | null
 	}
 }
 
@@ -48,58 +48,59 @@ import (
 // news and site news differ by project.kind.
 #Milestone: {
 	_common
-	type: "milestone"
+	type!: "milestone"
 	// The key of the record in its path, in kebab-case: "redesign",
 	// "started"; never "revived", the key of a revival.
-	milestone: #Name & !="revived"
-	links: {
+	milestone!: #Name & !="revived"
+	links!: {
 		// Where to read about it.
-		page: #URL | null
+		page!: #URL | null
 	}
 }
 
 // A project brought back to life, such as a hub that was down.
 #Revival: {
 	_common
-	type: "revival"
-	links: {
-		page: #URL | null
+	type!: "revival"
+	links!: {
+		page!: #URL | null
 	}
 }
 
 _common: {
-	schema: 1
-	project: #Project
+	schema!: 1
+	project!: #Project
 	// The repository the record is about, as it was named then.
-	repository: =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+	repository!: =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
 	// Its GitHub id, which survives a transfer or a rename.
-	repository_id: int & >0
+	repository_id!: int & >0
 	// When it happened, in UTC to the second; the date in the path is its day.
-	published_at: time.Format(time.RFC3339) & =~"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+	published_at!: time.Format(time.RFC3339) & =~"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
 	// The headline in the feed and on the profile card, without a closing
 	// period: "Deadline windows for you and your agents".
-	slogan: #Line & strings.MaxRunes(48) & !~"[^.]\\.$"
+	slogan!: #Line & strings.MaxRunes(48) & !~"[^.]\\.$"
 	// One or two sentences of what it brings.
-	description: (#Line & strings.MaxRunes(400)) | null
+	description!: (#Line & strings.MaxRunes(400)) | null
 	// The picture next to the record, if there is one.
-	thumb: "thumb.png" | null
+	thumb!: "thumb.png" | null
 	// Who wrote the record: "octomation/changelog-action@v0.1.0", or
 	// "manual" for a record written by hand.
-	publisher: "manual" | =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+@v\\d+\\.\\d+\\.\\d+$"
+	publisher!: "manual" | =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+@v\\d+\\.\\d+\\.\\d+$"
 }
 
 // The card of a project, as it was at the time of the record.
 #Project: {
 	// The name in the path and in the registry of the changelog repository.
-	name: #Name
-	// One emoji, from the description of the repository.
-	emoji: (string & strings.MinRunes(1) & strings.MaxRunes(8) & !~"[\\p{L}\\p{N}\\p{Z}\\p{Cc}]") | null
+	name!: #Name
+	// One emoji, from the description of the repository: no ASCII, letters,
+	// digits, spaces or controls.
+	emoji!: (string & strings.MinRunes(1) & strings.MaxRunes(8) & !~"[\\x00-\\x7f\\p{L}\\p{N}\\p{Z}\\p{Cc}]") | null
 	// What the project is, from the description of the repository.
-	about: #Line | null
+	about!: #Line | null
 	// The homepage of the repository, when it has an https one; else null,
 	// and the name leads to the repository.
-	url: #URL | null
-	kind: #Kind | null
+	url!: #URL | null
+	kind!: #Kind | null
 }
 
 #Kind: "cli" | "app" | "action" | "service" | "library" | "research" | "catalog" | "template" | "site"
@@ -108,7 +109,10 @@ _common: {
 
 #Name: =~"^[a-z0-9]+(-[a-z0-9]+)*$"
 
-#URL: =~"^https://\\S+$"
+// An https URL with a host name and the plain characters only: no quotes,
+// angle brackets, backslashes, spaces, controls or user info. It may hold
+// & ; $ ( ): escape it in HTML, and never put it unquoted on a shell line.
+#URL: =~"^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?([/?#][A-Za-z0-9._~:/?#@!$&()*+,;=%-]*)?$"
 
 // One line of text, trimmed, with single spaces.
 #Line: string & =~"^\\S" & =~"\\S$" & !~"[\\p{Cc}\\x{2028}\\x{2029}]" & !~"\\s{2}"

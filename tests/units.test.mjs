@@ -189,3 +189,84 @@ test('a fence closes only with its own character and length; odd scalars are ref
     assert.throws(() => readNote(`---\ndescription: ${value}\n---\n# v1.0.0 — A.\n`, { tag: 'v1.0.0', at }), /plain one-line value/, value)
   }
 })
+
+test('the schema requires every key, a host in a URL and a plain emoji', async () => {
+  const cue = await ensureCue()
+  const release = releaseRecord({
+    project: 'harness', emoji: '🪢', about: 'Dead simple harness for Claude Code and Codex.', kind: 'cli', url: 'https://harness.octolab.org/',
+    repository: 'lifeosm/harness', repositoryId: 1475521890, tag: 'v0.2.3', sha: 'a'.repeat(40), publishedAt: '2026-12-03T09:12:44Z',
+    slogan: 'Hi', description: null, notesUrl: 'https://harness.octolab.org/changelog/v0.2.3/', thumb: true, publisher: 'octomation/changelog-action@v0.1.0',
+  })
+  assert.deepEqual(vet(cue, canonical(release), '#Release'), [])
+  const without = (path) => {
+    const r = structuredClone(release)
+    const keys = path.split('.')
+    delete keys.slice(0, -1).reduce((o, k) => o[k], r)[keys.at(-1)]
+    return r
+  }
+  const broken = {
+    'no schema': without('schema'),
+    'no type': without('type'),
+    'no links.release': without('links.release'),
+    'no links.notes': without('links.notes'),
+    'no thumb': without('thumb'),
+    'no project.url': without('project.url'),
+    'https:///': { ...release, project: { ...release.project, url: 'https:///' } },
+    'a URL with a quote': { ...release, links: { ...release.links, notes: 'https://x/"><b>' } },
+    'a URL with user info': { ...release, project: { ...release.project, url: 'https://user@example.com/' } },
+    'the emoji !': { ...release, project: { ...release.project, emoji: '!' } },
+    'a keycap emoji': { ...release, project: { ...release.project, emoji: '#️⃣' } },
+  }
+  for (const [what, record] of Object.entries(broken)) assert.notDeepEqual(vet(cue, JSON.stringify(record), '#Release'), [], what)
+  const common = { schema: 1, project: { name: 'me', emoji: null, about: null, kind: 'site', url: null }, repository: 'octopot/kamil.samigullin.info', repository_id: 324823911, published_at: '2026-12-02T12:00:00Z', slogan: 'Back', description: null, thumb: null, publisher: 'manual' }
+  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, type: 'milestone', milestone: 'redesign', links: {} }), '#Milestone'), [])
+  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, type: 'revival' }), '#Revival'), [])
+  const { kind: _, ...noKind } = common.project
+  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, project: noKind, type: 'revival', links: { page: null } }), '#Revival'), [])
+})
+
+test('plainURL is #URL of the schema, read by the URL parser', async () => {
+  const { plainURL } = await import('../scripts/record.mjs')
+  const cue = await ensureCue()
+  const ok = ['https://reminders.octolab.org/', 'https://a.b', 'https://a.b:8080/x?y=1&z=(2)#w', 'https://github.com/o/r/releases/tag/v1.0.0']
+  const bad = ['https:///', 'https://x/"><b>', 'http://a.b/', 'https://-a.b/', 'https://user@a.b/', 'https://a b/', 'https://a.b/\\', 'https://a.b/<', 'https://[::1]/', '']
+  for (const u of ok) assert.equal(plainURL(u), true, u)
+  for (const u of bad) assert.equal(plainURL(u), false, u)
+  // the parser refuses what the form takes: the writer is the stricter one
+  assert.equal(plainURL('https://999.1.1.1/'), false)
+  const record = (url) => JSON.stringify({ schema: 1, type: 'revival', project: { name: 'me', emoji: null, about: null, url, kind: null }, repository: 'o/r', repository_id: 1, published_at: '2026-12-02T12:00:00Z', slogan: 'Back', description: null, links: { page: null }, thumb: null, publisher: 'manual' })
+  for (const u of ok) assert.deepEqual(vet(cue, record(u), '#Revival'), [], u)
+  for (const u of bad.filter(Boolean)) assert.notDeepEqual(vet(cue, record(u), '#Revival'), [], u)
+})
+
+test('card: a keycap is text, not an emoji; a control character drops the text', async () => {
+  const { emojiFits } = await import('../scripts/note.mjs')
+  assert.deepEqual(cardOf('#️⃣ Numbers.'), { emoji: null, about: '#️⃣ Numbers.' })
+  assert.equal(emojiFits('#️⃣'), false)
+  assert.equal(emojiFits('!'), false)
+  assert.deepEqual(cardOf('📣 Bell \u0007 here.'), { emoji: null, about: null, unreadable: true })
+})
+
+test('the cards the writers have on GitHub today give records that pass', async () => {
+  const { cardFrom } = await import('../scripts/publish.mjs')
+  const cue = await ensureCue()
+  // read from GitHub on 2026-12-04: the projects that announce with the action
+  const writers = [
+    { full_name: 'lifeosm/harness', id: 1475521890, description: '🪢 Dead simple harness for Claude Code and Codex.', homepage: 'https://harness.octolab.org/', kind: 'cli' },
+    { full_name: 'octomation/changelog-action', id: 1480960522, description: '📣 Publishes the announcement of a release.', homepage: 'https://changelog-action.octolab.org/', kind: 'action' },
+    { full_name: 'octomation/install-action', id: 1474013747, description: '📦 Publishes the curl installer of a release.', homepage: 'https://install-action.octolab.org/', kind: 'action' },
+  ]
+  for (const repo of writers) {
+    const warnings = []
+    const card = cardFrom(repo, repo.full_name, (m) => warnings.push(m))
+    assert.deepEqual(warnings, [], repo.full_name)
+    assert.ok(card.emoji && card.about && card.url, repo.full_name)
+    const name = repo.full_name.split('/')[1]
+    const record = releaseRecord({
+      project: name, ...card, kind: repo.kind, repository: repo.full_name, repositoryId: repo.id, tag: 'v0.1.2', sha: 'a'.repeat(40),
+      publishedAt: '2026-12-04T12:00:00Z', slogan: 'A slogan', description: 'A description.', notesUrl: `${repo.homepage}changelog/v0.1.2/`, thumb: true,
+      publisher: 'octomation/changelog-action@v0.1.2',
+    })
+    assert.deepEqual(vet(cue, canonical(record), '#Release'), [], repo.full_name)
+  }
+})

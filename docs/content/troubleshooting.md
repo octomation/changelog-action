@@ -152,6 +152,8 @@ These don't fail the job.
 | `acme/tool v1.2.3: docs/public/thumb.png: 1200x600 is not 2400x1260 or 1200x630; the announcement goes without a picture` | Render the picture at 2400×1260. Other problems: `not a PNG`, `not a PNG (IHDR size out of range)`, `larger than 2 MiB`. |
 | `acme/tool: the emoji ℹ️ of the description is not one the schema takes; the card goes without one` | Use another emoji in the repository description. |
 | `acme/tool: the description on GitHub does not start with an emoji; the card goes without one` | Write the description as `<emoji> <what it is>`. |
+| `acme/tool: the description on GitHub holds a control character; the card goes without it` | Rewrite the description in plain text. |
+| `acme/tool: the website "<url>" is not a plain https URL with a host; the card goes without one` | Set the website of the repository to such a URL; the name then leads to the website again. |
 | `changelog/<dir>/index.json differs from this run's record; it stays as it is` | Someone edited the record by hand; nothing was written. |
 | `acme/changelog already announces tool v1.2.3` | The record is there; nothing was written. |
 | `v1.2.3-rc.1 is a prerelease: only stable releases are announced` | A prerelease tag; nothing was read or written. |

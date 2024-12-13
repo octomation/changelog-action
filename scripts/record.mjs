@@ -11,6 +11,22 @@ export const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 export const STABLE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 export const PRERELEASE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-/
 
+// URL_FORM is the form of #URL in the schema: https, a host name, an
+// optional port, and the plain characters only.
+export const URL_FORM = /^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?([/?#][A-Za-z0-9._~:/?#@!$&()*+,;=%-]*)?$/
+
+// plainURL tells whether the schema takes a URL, and the URL parser reads it
+// as https with that host: a site that builds a link from it never throws.
+export function plainURL(s) {
+  if (typeof s !== 'string' || !URL_FORM.test(s)) return false
+  try {
+    const u = new URL(s)
+    return u.protocol === 'https:' && u.hostname !== '' && u.username === '' && u.password === ''
+  } catch {
+    return false
+  }
+}
+
 // dayOf is the UTC day of a timestamp: the date in the path.
 export const dayOf = (publishedAt) => publishedAt.slice(0, 10)
 

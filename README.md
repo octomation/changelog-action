@@ -1,8 +1,8 @@
 # 📣 Changelog action
 
-A GitHub Action that publishes the announcement of a release. After a stable release, the project's release workflow calls it, and it writes one record of the release into a changelog repository that the caller names. The record is `changelog/<date>-<project>-<tag>/index.json` with the project's picture next to it, written in one commit signed by GitHub. Nobody writes the announcement by hand: the changelog repository builds its feed from the records.
+A GitHub Action that publishes the announcement of a release. After a stable release, the project's release workflow calls it, and it writes one record of the release, `changelog/<date>-<project>-<tag>/index.json` with the project's picture, into a changelog repository the caller names, in one commit signed by GitHub. The changelog repository builds its feed from the records.
 
-The action owns the format: [`schema/changelog.cue`](schema/changelog.cue). It checks every record against the schema before writing it, and a changelog repository accepts records in that form.
+The action owns the format: [`schema/changelog.cue`](schema/changelog.cue). It checks every record against the schema before writing it, and a changelog repository accepts records in that form. For the hubs of OctoLab, `command: link` gives the note of a release and its slogan.
 
 📚 The documentation is at <https://changelog-action.octolab.org/>: a quick start, the guides, the reference and the changelog.
 

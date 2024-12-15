@@ -41,7 +41,7 @@ export async function prepare(opts, deps = {}) {
   const warn = deps.warn || ((m) => log(`::warning::${m}`))
   const { callerRepository: caller, sourceTag: tag } = opts
   if (!REPOSITORY.test(caller || '')) throw new UsageError(`the caller repository ${caller} is not owner/name`)
-  if (!STABLE.test(tag || '')) throw new UsageError(`source-tag ${tag}: check takes a stable release tag, vX.Y.Z`)
+  if (!STABLE.test(tag || '')) throw new UsageError(`tag ${tag}: check takes a stable release tag, vX.Y.Z`)
   const project = opts.project || caller.split('/')[1].toLowerCase()
   if (!NAME.test(project)) throw new UsageError(`project ${project} is not kebab-case; set the project input`)
   if (opts.kind && !KINDS.includes(opts.kind)) throw new UsageError(`kind ${opts.kind} is not one of ${KINDS.join(', ')}`)

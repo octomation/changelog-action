@@ -80,7 +80,7 @@ _common: {
 	published_at!: time.Format(time.RFC3339) & =~"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
 	// The headline in the feed and on the profile card, without a closing
 	// period: "Deadline windows for you and your agents".
-	slogan!: #Line & strings.MaxRunes(48) & !~"[^.]\\.$"
+	slogan!: #Slogan
 	// One or two sentences of what it brings.
 	description!: (#Line & strings.MaxRunes(400)) | null
 	// The picture next to the record, if there is one.
@@ -104,6 +104,25 @@ _common: {
 	url!: #URL | null
 	kind!: #Kind | null
 }
+
+// The link of a release for the hubs: what a hub's record keeps under
+// neighbors.changelog, printed by command link of the action. url is the
+// note of the release, the links.notes of its record: notes-url with the
+// tag; slogan is the slogan of the record, when it passes #LinkSlogan.
+//
+//   cue vet -c -d '#Link' schema/changelog.cue link.json
+#Link: close({
+	url!:    #URL
+	slogan?: #LinkSlogan
+})
+
+// The slogan of a record, as a release note gives it: one line of at most
+// 48 characters, without a closing period; an ellipsis stays.
+#Slogan: #Line & strings.MaxRunes(48) & !~"[^.]\\.$"
+
+// The slogan of a link: the slogan of the record, in the line every hub
+// takes: no white space but U+0020, and not a lone period.
+#LinkSlogan: #Slogan & !~"[\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{202F}\\x{205F}\\x{3000}]" & !="."
 
 #Kind: "cli" | "app" | "action" | "service" | "library" | "research" | "catalog" | "template" | "site"
 

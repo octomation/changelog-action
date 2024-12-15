@@ -62,11 +62,13 @@ To announce a tag later, for example one released before the job existed, dispat
 | `token` | | Writes to the changelog repository and reads its `PUB_CHANGELOG`; `publish` only. |
 | `catalog-repository` | | The changelog repository, `owner/name`; `publish` only. |
 | `project` | the repository name | The project's name in the changelog repository, kebab-case. |
-| `source-tag` | `github.ref_name` | The release tag, `vX.Y.Z`. |
+| `tag` | none | The release tag, `vX.Y.Z`, as `cd.hub.yml` passes it; `source-tag` when empty. |
+| `source-tag` | `github.ref_name` | The release tag when `tag` is empty. |
 | `note` | `docs/content/changelog/{tag}.md` | The release note at the tag. |
 | `thumb` | `docs/public/thumb.png` | The picture at the tag; empty for none. |
 | `kind` | `action` for `*-action`, else none | `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. |
-| `notes-url` | none | Where the project's own site shows the release note, a plain https URL with a host; `{tag}` stands for the tag. |
+| `notes-url` | none | Where the project's own site shows the release note, a plain https URL with a host; `{tag}` stands for the tag. `link` gives no link without it. |
+| `link-file` | none | Where `link` writes the link, relative to the workspace; no link, no file. |
 | `github-token` | `github.token` | Reads the project's repository and release. |
 | `dry-run` | `false` | Builds, checks and logs the record without writing it. |
 
@@ -76,7 +78,8 @@ Outputs:
 - `commit`;
 - `path`: where the record is;
 - `project`;
-- `title` and `body-file`, from `check`: the heading of the release note and a file with the rest of it, the title and the body of the GitHub release.
+- `title` and `body-file`, from `check`: the heading of the release note and a file with the rest of it, the title and the body of the GitHub release;
+- `link`, from `link`: the link of the release for the hubs, one JSON object, empty when there is none.
 
 ### Check before the release
 
@@ -106,6 +109,37 @@ The action reads all of this from the project at the tag. A project agent that s
 - **A signed release:** an annotated tag, signed and verified by GitHub, and a published, stable GitHub release.
 - **Admission** to the changelog repository (below).
 - **The `changelog` job** in the release workflow, as above, and `command: check` before the release is created. The project's own release check (`release.mjs check`) can refuse a slogan over 48 characters before the tag.
+
+## 🔗 The link for the hubs
+
+The hubs of OctoLab (the Homebrew tap, install, skills, vanity) show the note of a release and its slogan next to the project when the publisher passes them the link of the changelog. `command: link` gives it, in the job `links` of the publisher's `.github/workflows/cd.hub.yml`, the file the hub actions' skills write:
+
+```yaml
+      # hub:link:changelog v1
+      - name: Link changelog
+        continue-on-error: true
+        uses: octomation/changelog-action@<sha> # v0.2.0
+        with:
+          command: link
+          tag: ${{ needs.tag.outputs.tag }}
+          link-file: .hub-links/changelog.json
+          notes-url: https://<project site>/changelog/{tag}/
+      # /hub:link:changelog
+```
+
+`npx github:octomation/changelog-action#<sha> connect --notes-url https://<project site>/changelog/{tag}/` writes this region between `# hub:links begin` and `# hub:links end`, after the region of `brew` if there is one, else right after the begin marker. It takes `notes-url` and `note` from the region or from the announcement step of the release workflow when they are not given, and `--pin <sha>` pins the commit. A second run changes nothing. A changed region is replaced whole, a newer one is left. Without `cd.hub.yml` it writes the file from the skeleton the hub actions' skills share, with this region only; the job `hub` of the release workflow that calls it comes with the skill of the first hub. The changelog publishes nothing through `cd.hub.yml`: the announcement stays in the release workflow.
+
+The link is one JSON object, `#Link` of the schema, the same `url` and `slogan` the record of the release has:
+
+```json
+{ "url": "https://reminders.octolab.org/changelog/v0.1.1/", "slogan": "Deadline windows for you and your agents" }
+```
+
+- **`url`** is the note of the release on the project's site: `notes-url` with `{tag}` replaced by the tag, the record's `links.notes`. It is required; there is no link without it.
+- **`slogan`** is the slogan of the record (`#Slogan`): the heading `# vX.Y.Z — Slogan.` of the note at the tag, without the closing period. A slogan that a hub's line refuses, such as a lone period, is left out with a warning (`#LinkSlogan`); the `url` stays.
+- **No link** means no file, an empty output and a green step. That happens when the tag is not a stable `vX.Y.Z` (a prerelease or a branch), when there is no `notes-url`, when the repository is not public, when the tag has no published release on GitHub or it is a draft or a prerelease there, or when there is no note for the tag: what `publish` would not announce gets no link either.
+- **A failure** is a red step that `continue-on-error` keeps from stopping the publications. That happens when the note breaks the rules above, when `notes-url` is not a plain https URL, or when the repository cannot be read.
+- `link` reads only the checkout of the tag, and the project's repository and the release of the tag on GitHub, with `github-token`. It never reads a changelog repository or a hub, and it does not ask whether the changelog repository has announced the release: the note on the project's site exists either way.
 
 ## 🗂️ The record
 

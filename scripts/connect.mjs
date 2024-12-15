@@ -1,0 +1,268 @@
+// changelog-action connect: the region of the changelog in the publisher's
+// .github/workflows/cd.hub.yml, the step that gives the hubs the link of the
+// release (command link). The hub actions' skills write the file and their
+// own regions; this writes only
+//
+//       # hub:link:changelog v1
+//       - name: Link changelog
+//         …
+//       # /hub:link:changelog
+//
+// between "# hub:links begin" and "# hub:links end", after the region of the
+// channel before it in the alphabet, else right after the begin marker. The
+// changelog publishes nothing through cd.hub.yml: its announcement stays in
+// the release workflow. A region of the same version and text is left alone,
+// a changed or older one is replaced whole, a newer one is left with a note.
+// Text outside the region is never touched. Without cd.hub.yml it writes the
+// skeleton of delta Д14.1 with the region, as a hub action's skill would.
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+
+import { UsageError } from './errors.mjs'
+import { plainURL } from './record.mjs'
+
+export const CHANNEL = 'changelog'
+export const REGION_VERSION = 1
+export const WORKFLOW = '.github/workflows/cd.hub.yml'
+export const DEFAULT_NOTE = 'docs/content/changelog/{tag}.md'
+const ACTION = 'octomation/changelog-action'
+const INDENT = '      '
+
+// SKELETON is the canonical text of cd.hub.yml, version 1 (delta Д14.1),
+// verbatim: the hub actions' skills write the same bytes.
+export const SKELETON = `# hub:cd.hub v1 — the hub actions' skills manage the hub: blocks; edit outside them freely
+name: Hubs
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The released tag to publish again; empty means the latest stable vX.Y.Z
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  tag:
+    name: Tag
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: \${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        env:
+          GH_TOKEN: \${{ github.token }}
+          TAG: \${{ inputs.tag }}
+        run: |
+          if [ -z "$TAG" ]; then
+            TAG=$(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name' \\
+              | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' | sort -V | tail -n 1)
+          fi
+          [ -n "$TAG" ] || { echo "::error::no stable vX.Y.Z tag"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+  links:
+    name: Links
+    needs: tag
+    runs-on: ubuntu-24.04
+    outputs:
+      links: \${{ steps.merge.outputs.links }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: \${{ needs.tag.outputs.tag }}
+          persist-credentials: false
+      # hub:links begin
+      # hub:links end
+      - id: merge
+        name: Merge the links
+        run: |
+          mkdir -p .hub-links
+          links=$(jq -cn 'reduce inputs as $l ({}; . + {(input_filename | split("/")[-1] | rtrimstr(".json")): $l})' .hub-links/*.json 2>/dev/null || echo '{}')
+          echo "links=$links" >> "$GITHUB_OUTPUT"
+  # hub:publish begin
+  # hub:publish end
+`
+
+const OPEN = /^\s*# hub:link:([a-z0-9-]+) v(\d+)\s*$/
+const CLOSE = /^\s*# \/hub:link:([a-z0-9-]+)\s*$/
+const BEGIN = /^\s*# hub:links begin\s*$/
+const END = /^\s*# hub:links end\s*$/
+
+// scalar writes a value of the step: plain when YAML reads it back as the
+// same string, else in single quotes. A value with a slash is never null, a
+// boolean, a number or a date, and every notes-url and note path has one.
+export const scalar = (v) =>
+  v.includes('/') && /^[A-Za-z0-9._/][A-Za-z0-9._/{}:?=&%+,;~@!$()*#-]*$/.test(v) && !/: |:$| #/.test(v) ? v : `'${v.replaceAll("'", "''")}'`
+
+// region is the text of the region, one line per item, without a final newline.
+export function region({ uses, notesUrl, note }) {
+  return [
+    `${INDENT}# hub:link:${CHANNEL} v${REGION_VERSION}`,
+    `${INDENT}- name: Link changelog`,
+    `${INDENT}  continue-on-error: true`,
+    `${INDENT}  uses: ${uses}`,
+    `${INDENT}  with:`,
+    `${INDENT}    command: link`,
+    `${INDENT}    tag: \${{ needs.tag.outputs.tag }}`,
+    `${INDENT}    link-file: .hub-links/${CHANNEL}.json`,
+    `${INDENT}    notes-url: ${scalar(notesUrl)}`,
+    ...(note && note !== DEFAULT_NOTE ? [`${INDENT}    note: ${scalar(note)}`] : []),
+    `${INDENT}# /hub:link:${CHANNEL}`,
+  ]
+}
+
+// usesOf is the reference of the action: ./ in the action's own repository
+// (delta Д14.6), the commit given, or the tag of this version until the
+// release has a commit to pin.
+export function usesOf({ self, pin, version, kept }) {
+  if (self) return './'
+  if (pin) return `${ACTION}@${pin} # v${version}`
+  return kept || `${ACTION}@v${version} # pin: sha after release`
+}
+
+const unquote = (v) => {
+  const s = v.trim()
+  if (/^'.*'$/.test(s)) return s.slice(1, -1).replaceAll("''", "'")
+  return /^".*"$/.test(s) ? s.slice(1, -1) : s
+}
+
+// stepInputs reads notes-url and note of every step that uses the action in
+// the lines given: a step is its "- " line and the lines indented deeper.
+export function stepInputs(lines, isAction) {
+  const found = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*(- )?uses:\s*(\S+)/.exec(lines[i])
+    if (!m || !isAction(m[2])) continue
+    let dash = i
+    while (dash >= 0 && !/^\s*- /.test(lines[dash])) dash--
+    if (dash < 0) continue
+    const depth = lines[dash].search(/\S/)
+    let end = dash + 1
+    while (end < lines.length && (!lines[end].trim() || lines[end].search(/\S/) > depth)) end++
+    const step = {}
+    for (const l of lines.slice(dash, end)) {
+      const kv = /^\s+(notes-url|note):\s*(.+?)\s*$/.exec(l)
+      if (kv) step[kv[1]] = unquote(kv[2])
+    }
+    found.push(step)
+  }
+  return found
+}
+
+// regions finds the link regions between the markers: { begin, end, list }
+// with list of { channel, version, from, to } (line indexes, to inclusive),
+// or { error }.
+export function regions(lines) {
+  const begins = lines.flatMap((l, i) => (BEGIN.test(l) ? [i] : []))
+  const ends = lines.flatMap((l, i) => (END.test(l) ? [i] : []))
+  if (begins.length !== 1 || ends.length !== 1 || ends[0] < begins[0]) return { error: 'the markers "# hub:links begin" and "# hub:links end" are not one pair' }
+  const [begin, end] = [begins[0], ends[0]]
+  const list = []
+  let open = null
+  for (let i = begin + 1; i < end; i++) {
+    const o = OPEN.exec(lines[i])
+    const c = CLOSE.exec(lines[i])
+    if (o) {
+      if (open) return { error: `the region hub:link:${open.channel} is not closed` }
+      open = { channel: o[1], version: Number(o[2]), from: i }
+    } else if (c) {
+      if (!open || open.channel !== c[1]) return { error: `the marker /hub:link:${c[1]} closes no region` }
+      list.push({ ...open, to: i })
+      open = null
+    }
+  }
+  if (open) return { error: `the region hub:link:${open.channel} is not closed` }
+  const seen = new Set()
+  for (const r of list) {
+    if (seen.has(r.channel)) return { error: `the region hub:link:${r.channel} is there twice` }
+    seen.add(r.channel)
+  }
+  return { begin, end, list }
+}
+
+// diff is a plain listing of the lines that go and the lines that come.
+const diff = (before, after) => [...before.map((l) => `- ${l}`), ...after.map((l) => `+ ${l}`)].join('\n')
+
+// connect writes the region into root/.github/workflows/cd.hub.yml and
+// returns { status, message, diff? }: status is created (from the
+// skeleton), added, updated, unchanged or newer. opts: root, notesUrl, note, pin,
+// version.
+export function connect(opts) {
+  const root = opts.root || '.'
+  const file = join(root, WORKFLOW)
+  if (opts.pin && !/^[0-9a-f]{40}$/.test(opts.pin)) throw new UsageError(`--pin ${opts.pin} is not a commit id of 40 hex digits`)
+  const created = !existsSync(file)
+  const text = created ? SKELETON : readFileSync(file, 'utf8')
+  if (text.includes('\r')) throw new UsageError(`${WORKFLOW} holds carriage returns; nothing was changed`)
+  const lines = text.split('\n')
+  const found = regions(lines)
+  if (found.error) throw new UsageError(`${WORKFLOW}: ${found.error}; nothing was changed`)
+  const mine = found.list.find((r) => r.channel === CHANNEL)
+  if (mine && mine.version > REGION_VERSION) {
+    return { status: 'newer', message: `${WORKFLOW}: the region hub:link:${CHANNEL} v${mine.version} is newer than this version writes (v${REGION_VERSION}); left as it is` }
+  }
+
+  // the inputs: given, else the region's own, else the release workflow's
+  // announcement step, else the default note
+  const self = isSelf(root)
+  const isAction = (ref) => ref.startsWith(`${ACTION}@`) || (self && ref === './')
+  const old = mine ? lines.slice(mine.from, mine.to + 1) : []
+  const ownStep = mine ? stepInputs(old, isAction)[0] || {} : {}
+  const elsewhere = workflowInputs(root, isAction)
+  const pick = (key, given) => {
+    if (given) return given
+    if (ownStep[key]) return ownStep[key]
+    const values = [...new Set(elsewhere.map((s) => s[key]).filter(Boolean))]
+    if (values.length > 1) throw new UsageError(`the workflows use changelog-action with ${values.length} different ${key} values; pass --${key} to choose; nothing was changed`)
+    return values[0] || ''
+  }
+  const notesUrl = pick('notes-url', opts.notesUrl)
+  if (!notesUrl) throw new UsageError(`no notes-url: pass --notes-url https://<site>/changelog/{tag}/, where the project's site shows the note of a release; without it link gives no link. Nothing was changed`)
+  if (notesUrl.includes('${{') || !plainURL(notesUrl.replaceAll('{tag}', 'v0.0.0'))) throw new UsageError(`notes-url ${notesUrl} is not a plain https URL with a host; nothing was changed`)
+  const note = pick('note', opts.note) || DEFAULT_NOTE
+  if (note.includes('${{') || !/^[A-Za-z0-9._/{}-]+$/.test(note)) throw new UsageError(`note ${note} is not a plain path; nothing was changed`)
+  const kept = old.map((l) => /^\s*uses:\s*(octomation\/changelog-action@[0-9a-f]{40} # v\d+\.\d+\.\d+)\s*$/.exec(l)?.[1]).find(Boolean)
+  const want = region({ uses: usesOf({ self, pin: opts.pin, version: opts.version, kept }), notesUrl, note })
+
+  if (mine) {
+    if (mine.version === REGION_VERSION && old.join('\n') === want.join('\n')) return { status: 'unchanged', message: `${WORKFLOW}: the region hub:link:${CHANNEL} v${REGION_VERSION} is up to date` }
+    lines.splice(mine.from, old.length, ...want)
+    writeFileSync(file, lines.join('\n'))
+    return { status: 'updated', message: `${WORKFLOW}: the region hub:link:${CHANNEL} replaced with v${REGION_VERSION}`, diff: diff(old, want) }
+  }
+  const before = found.list.filter((r) => r.channel < CHANNEL).at(-1)
+  const at = before ? before.to + 1 : found.begin + 1
+  lines.splice(at, 0, ...want)
+  if (created) mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, lines.join('\n'))
+  const message = created
+    ? `${WORKFLOW}: created from the skeleton hub:cd.hub v1 with the region hub:link:${CHANNEL} v${REGION_VERSION}; the job hub of the release workflow, which calls it, and the jobs that publish come with the skills of the hub actions`
+    : `${WORKFLOW}: the region hub:link:${CHANNEL} v${REGION_VERSION} added`
+  return { status: created ? 'created' : 'added', message, diff: diff([], want) }
+}
+
+// isSelf tells whether root is the action's own repository: its action.yml
+// is the changelog announcement.
+function isSelf(root) {
+  try {
+    return /^name:\s*Changelog announcement\s*$/m.test(readFileSync(join(root, 'action.yml'), 'utf8')) && existsSync(join(root, 'scripts/link.mjs'))
+  } catch {
+    return false
+  }
+}
+
+// workflowInputs reads the inputs of every changelog-action step in the
+// workflows of root, cd.hub.yml aside.
+function workflowInputs(root, isAction) {
+  const dir = join(root, '.github/workflows')
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((f) => /\.ya?ml$/.test(f) && `.github/workflows/${f}` !== WORKFLOW)
+    .sort()
+    .flatMap((f) => stepInputs(readFileSync(join(dir, f), 'utf8').split('\n'), isAction))
+}

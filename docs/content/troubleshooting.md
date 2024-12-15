@@ -141,7 +141,7 @@ An API failure of the changelog repository carries the method, the path and the 
 | `dry-run must be true or false, not yes` | Use `true` or `false`. |
 | `catalog-repository acme-changelog is not owner/name` | Write `owner/name`. |
 | `project Tool_X is not kebab-case; set the project input` | Set `project` to a kebab-case name. |
-| `source-tag main: release tags look like vX.Y.Z` | On a dispatch from `main`, pass the tag as the input `tag`. |
+| `tag main: release tags look like vX.Y.Z` | On a dispatch from `main`, pass the tag as the input `tag`. |
 | `kind tool is not one of cli, app, action, service, library, research, catalog, template, site` | Use one of the kinds. |
 | `notes-url http://example.com/v1.2.3/ is not a plain https URL with a host` | Use https, a host name and the plain characters: no quotes, angle brackets, backslashes, spaces or user info. |
 
@@ -154,10 +154,27 @@ An API failure of the changelog repository carries the method, the path and the 
 | `docs/content/changelog/v1.2.3.md: no release note for v1.2.3` | Write the note in the workspace, or set `note`. |
 | `docs/public/thumb.png: no picture; set the thumb input to where the project keeps it, or to empty for none` | Commit the picture, or set `thumb` to empty. |
 | `docs/public/thumb.png: 1200x600 is not 2400x1260 or 1200x630` | Render the picture at 2400×1260. |
-| `source-tag main: check takes a stable release tag, vX.Y.Z` | Pass the tag. |
+| `tag main: check takes a stable release tag, vX.Y.Z` | Pass the tag. |
 | `the record of v1.2.3 would not pass schema/changelog.cue: <the errors of cue vet>` | The errors name the field. |
 
 The rules of the note and the usage errors are those of a publication, above. A card that the schema would refuse is a warning here too, as in a publication.
+
+## command: link
+
+`link` says in its log why it gives no link, and the step stays green:
+
+| Message | What to do |
+|:--|:--|
+| `changelog link: none, no notes-url: the project shows no release notes of its own` | Pass `notes-url` in the region; `changelog-action connect --notes-url …` writes it. |
+| `changelog link: none, v1.2.3-rc.1 is not a stable release tag, vX.Y.Z` | A prerelease or a branch: the hubs get no link for it. |
+| `changelog link: none, acme/tool is not public` | A private or internal repository gives the hubs nothing. |
+| `changelog link: none, acme/tool has no published release v1.2.3` | `link` runs after the release; a draft or a prerelease on GitHub gives no link either. |
+| `changelog link: none, docs/content/changelog/v1.2.3.md: no release note for v1.2.3` | Write the note before the tag, or point `note` at it. |
+| `docs/content/changelog/v1.2.3.md: the slogan "." … the link goes without it` | A warning: the link keeps the note without the slogan. Give the heading a slogan. |
+
+A note that breaks [the rules](/project/#the-release-note), a `notes-url` of another form or a repository the `github-token` cannot read fail the step with the same messages as `check`; `continue-on-error` keeps the publications going without the link.
+
+`changelog-action connect` refuses to change a `cd.hub.yml` whose markers `# hub:links begin` and `# hub:links end` are not one pair, whose region is not closed or is there twice, or when it finds no `notes-url`. It names the problem and changes nothing.
 
 ## Warnings and notices
 

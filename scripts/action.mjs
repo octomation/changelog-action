@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // The action's entry point: maps the inputs of action.yml to publish, or to
-// prepare for command: check, writes the outputs and the step summary. Exit
+// prepare for command: check, or to link for command: link, writes the outputs and the step summary. Exit
 // codes: 0 success or nothing to do, 1 refused or an API failure, 2 usage.
 
-import { appendFileSync, readFileSync, realpathSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { UsageError } from './errors.mjs'
+import { link } from './link.mjs'
 import { prepare } from './prepare.mjs'
 import { publish } from './publish.mjs'
 
@@ -20,8 +21,12 @@ const input = (name, env) => (env[`INPUT_${name.replace(/ /g, '_').toUpperCase()
 
 export const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
 
-const OUTPUTS = ['decision', 'changed', 'commit', 'path', 'project', 'title', 'body-file']
-export const COMMANDS = ['publish', 'check']
+const OUTPUTS = ['decision', 'changed', 'commit', 'path', 'project', 'title', 'body-file', 'link']
+export const COMMANDS = ['publish', 'check', 'link']
+
+// tagOf is the release tag: the input tag, the one cd.hub.yml passes, or
+// source-tag, which defaults to the ref the workflow runs on.
+const tagOf = (env) => input('tag', env) || input('source-tag', env)
 
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return
@@ -44,8 +49,8 @@ const boolean = (name, env) => {
 
 // check runs command: check, the note and the picture before the release.
 async function check(env, deps, publisher) {
-  const tag = input('source-tag', env)
-  if (!tag) throw new UsageError('the action needs the input: source-tag')
+  const tag = tagOf(env)
+  if (!tag) throw new UsageError('the action needs the input: tag')
   const out = await prepare(
     {
       workspace: env.GITHUB_WORKSPACE || '.',
@@ -71,16 +76,55 @@ async function check(env, deps, publisher) {
   return 0
 }
 
+// linkStep runs command: link, the link of the changelog for the hubs: it
+// prints the link, sets the output link and writes link-file; no link, no
+// file and an empty output.
+async function linkStep(env, deps) {
+  const workspace = env.GITHUB_WORKSPACE || '.'
+  // the file of an earlier run goes first: a failure below leaves no link
+  // for the merge step to take
+  const file = input('link-file', env)
+  const path = file ? resolve(workspace, file) : ''
+  if (path) rmSync(path, { force: true })
+  const tag = tagOf(env)
+  if (!tag) throw new UsageError('the action needs the input: tag')
+  const out = await link(
+    {
+      workspace,
+      tag,
+      callerRepository: env.GITHUB_REPOSITORY,
+      note: input('note', env) || 'docs/content/changelog/{tag}.md',
+      notesUrl: input('notes-url', env),
+      githubToken: input('github-token', env),
+    },
+    deps,
+  )
+  const json = out.link ? JSON.stringify(out.link) : ''
+  if (path && json) {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, `${json}\n`)
+  }
+  writeOutputs({ link: json }, env)
+  const log = deps.log || console.log
+  log(json ? `changelog link: ${json}` : `changelog link: none, ${out.reason}`)
+  if (env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n| Release | Link |\n|:--|:--|\n| ${cell(tag)} | ${cell(out.link?.url) || `none: ${cell(out.reason)}`} |\n`)
+  }
+  return 0
+}
+
 export async function main(env = process.env, deps = {}) {
   const publisher = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/changelog-action'}@v${VERSION}`
   try {
     const command = input('command', env) || 'publish'
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be ${COMMANDS.join(' or ')}, not ${command}`)
     if (command === 'check') return await check(env, deps, publisher)
-    const missing = ['token', 'catalog-repository', 'source-tag'].filter((n) => !input(n, env))
+    if (command === 'link') return await linkStep(env, deps)
+    const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
+    if (!tagOf(env)) missing.push('tag')
     if (missing.length) throw new UsageError(`the action needs the input(s): ${missing.join(', ')}`)
     const dryRun = boolean('dry-run', env)
-    const tag = input('source-tag', env)
+    const tag = tagOf(env)
     const out = await publish(
       {
         token: input('token', env),

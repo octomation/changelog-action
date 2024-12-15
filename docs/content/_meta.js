@@ -11,6 +11,7 @@ export default {
   project: 'What a project provides',
   record: 'The record',
   'changelog-repository': 'The changelog repository',
+  hubs: 'The link for the hubs',
   decisions: 'Why it works this way',
   referenceGroup: { title: 'Reference', type: 'separator' },
   reference: 'Inputs and outputs',

@@ -1,4 +1,4 @@
-// The command line of the package, for a changelog repository:
+// The command line of the package. For a changelog repository:
 //
 //   changelog-action check [--root DIR] [--gate required]
 //
@@ -9,26 +9,47 @@
 // admitted; without it the admission is not checked, unless --gate required
 // makes that a failure, as it should be in the changelog repository's CI.
 //
-// Exit codes: 0 the records pass, 1 a problem was found or cue is not
-// available, 2 usage.
+// For a project that publishes into the hubs:
+//
+//   changelog-action connect [--root DIR] [--notes-url URL] [--note PATH] [--pin SHA]
+//
+// writes the region of the changelog, the step that gives the hubs the link
+// of the release, into DIR/.github/workflows/cd.hub.yml, from the shared
+// skeleton when there is none (scripts/connect.mjs).
+//
+// Exit codes: 0 the records pass or the region is in place, 1 a problem was
+// found or cue is not available, 2 usage or a file connect will not change.
+
+import { readFileSync } from 'node:fs'
 
 import { check } from './check.mjs'
+import { connect } from './connect.mjs'
 import { ensureCue } from './cue.mjs'
+import { UsageError } from './errors.mjs'
 import { VARIABLE } from './gate.mjs'
 
-const USAGE = 'usage: changelog-action check [--root DIR] [--gate required]'
+const USAGE = `usage: changelog-action check [--root DIR] [--gate required]
+       changelog-action connect [--root DIR] [--notes-url URL] [--note PATH] [--pin SHA]`
+
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+
+const FLAGS = { check: ['--root', '--gate'], connect: ['--root', '--notes-url', '--note', '--pin'] }
 
 export function parse(args) {
   const [command, ...rest] = args
-  if (command !== 'check') return { error: command ? `unknown command ${command}` : 'no command' }
-  const opts = { root: '.', gate: 'optional' }
+  if (!FLAGS[command]) return { error: command ? `unknown command ${command}` : 'no command' }
+  const opts = { command, root: '.', gate: 'optional' }
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i]
     const eq = arg.indexOf('=')
     const flag = eq < 0 ? arg : arg.slice(0, eq)
     const value = eq < 0 ? rest[++i] : arg.slice(eq + 1)
-    if (flag === '--root' && value) opts.root = value
+    if (!FLAGS[command].includes(flag) || !value) return { error: `unexpected ${arg}${eq < 0 && value !== undefined ? ` ${value}` : ''}` }
+    if (flag === '--root') opts.root = value
     else if (flag === '--gate' && value === 'required') opts.gate = 'required'
+    else if (flag === '--notes-url') opts.notesUrl = value
+    else if (flag === '--note') opts.note = value
+    else if (flag === '--pin') opts.pin = value
     else return { error: `unexpected ${arg}${eq < 0 && value !== undefined ? ` ${value}` : ''}` }
   }
   return { opts }
@@ -39,6 +60,17 @@ export async function cli(args, { env = process.env, out = console.log, err = co
   if (error) {
     err(`changelog-action: ${error}\n${USAGE}`)
     return 2
+  }
+  if (opts.command === 'connect') {
+    try {
+      const r = connect({ ...opts, version: VERSION })
+      out(r.message)
+      if (r.diff) out(r.diff)
+      return 0
+    } catch (e) {
+      err(`changelog-action: ${e.message}`)
+      return e instanceof UsageError ? 2 : 1
+    }
   }
   let bin
   try {

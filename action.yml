@@ -7,7 +7,8 @@ description: >-
   repository's description on GitHub), checked against the action's schema
   and committed once the changelog repository admits the project. Run it from
   the release workflow after the release is published; command check runs the
-  same on the note and the picture of the workspace before the release exists.
+  same on the note and the picture of the workspace before the release exists,
+  and command link gives the hubs the note of the release and its slogan.
 author: OctoLab
 
 branding:
@@ -19,7 +20,9 @@ inputs:
     description: >-
       publish announces a published release; check builds the record a
       release would get from the note and the picture of the workspace and
-      checks it, before the release exists, with no changelog repository.
+      checks it, before the release exists, with no changelog repository;
+      link prints the link of the release for the hubs, the note on the
+      project's site and its slogan, from a checkout of the tag.
     required: false
     default: publish
   token:
@@ -36,8 +39,13 @@ inputs:
       The project's name in the changelog repository, kebab-case. The
       repository name by default.
     required: false
+  tag:
+    description: >-
+      The release tag, vX.Y.Z, as cd.hub.yml passes it; source-tag when
+      empty. publish needs the release published on GitHub.
+    required: false
   source-tag:
-    description: The release tag, vX.Y.Z; publish needs the release published on GitHub.
+    description: The release tag when tag is empty, vX.Y.Z; the ref the workflow runs on by default.
     required: false
     default: ${{ github.ref_name }}
   note:
@@ -57,7 +65,14 @@ inputs:
       template or site. action for a repository named *-action, else none.
     required: false
   notes-url:
-    description: Where the project's own site shows the release note, https; {tag} stands for the tag.
+    description: >-
+      Where the project's own site shows the release note, https; {tag}
+      stands for the tag. link gives no link without it.
+    required: false
+  link-file:
+    description: >-
+      Where link writes the link, relative to the workspace:
+      .hub-links/changelog.json in cd.hub.yml. No link, no file.
     required: false
   github-token:
     description: Token that reads the project's repository and release; the workflow's own token by default.
@@ -87,6 +102,10 @@ outputs:
     description: >-
       A file that holds the release note after its heading, the body of the
       GitHub release; check only.
+  link:
+    description: >-
+      The link of the release for the hubs, one JSON object {url, slogan};
+      empty when there is none. link only.
 
 runs:
   using: node24

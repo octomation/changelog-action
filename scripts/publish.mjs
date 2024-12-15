@@ -235,7 +235,7 @@ export async function publish(opts, deps = {}) {
     notice(`${tag} is a prerelease: only stable releases are announced`)
     return done('skip')
   }
-  if (!STABLE.test(tag || '')) throw new UsageError(`source-tag ${tag}: release tags look like vX.Y.Z`)
+  if (!STABLE.test(tag || '')) throw new UsageError(`tag ${tag}: release tags look like vX.Y.Z`)
   if (opts.kind && !KINDS.includes(opts.kind)) throw new UsageError(`kind ${opts.kind} is not one of ${KINDS.join(', ')}`)
 
   // the changelog repository may be private: its client keeps response

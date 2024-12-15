@@ -9,7 +9,7 @@ One run announces one release of the repository that runs the workflow: it build
 
 ## 1. The inputs
 
-`token`, `catalog-repository` and `source-tag` are required, and `dry-run` is `true` or `false`. `catalog-repository` is `owner/name`. The project's name is the `project` input, or the repository's name in lower case, and must be kebab-case.
+`token`, `catalog-repository` and the tag (`tag`, or `source-tag` when it is empty) are required, and `dry-run` is `true` or `false`. `catalog-repository` is `owner/name`. The project's name is the `project` input, or the repository's name in lower case, and must be kebab-case.
 
 A prerelease tag, `vX.Y.Z-…`, ends the run here, before anything is read: the decision is `skip`, with a notice. Any other tag that isn't `vX.Y.Z` is a usage error, and so is a `kind` that isn't one of `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. A usage error exits 2.
 

@@ -6,11 +6,13 @@ This repository is a publisher of release announcements. A project's release wor
 
 ```text
 action.yml              node24 action: the inputs and outputs of an announcement
-scripts/action.mjs      the entry point: inputs, outputs, step summary; command publish or check
+scripts/action.mjs      the entry point: inputs, outputs, step summary; command publish, check or link
 scripts/publish.mjs     the publication through the GitHub API: release checks, record, gate and name at each attempt, commit
 scripts/prepare.mjs     command check: the record a release would get, from the workspace, before the release exists
+scripts/link.mjs        command link: the note of a release and its slogan for the hubs, #Link
+scripts/connect.mjs     the region hub:link:changelog of a publisher's cd.hub.yml
 scripts/check.mjs       the check of a changelog repository, shared with publish and prepare
-scripts/cli.mjs         changelog-action check [--root DIR] [--gate required], the package's command (bin/)
+scripts/cli.mjs         changelog-action check and connect, the package's command (bin/)
 scripts/note.mjs        what a project provides: the release note, the picture, the card
 scripts/record.mjs      the record, its path, its URLs and its canonical bytes
 scripts/gate.mjs        PUB_CHANGELOG: parsing, decisions, the command that admits a project
@@ -18,6 +20,7 @@ scripts/cue.mjs         cue v0.18.0, downloaded and checked by sha256, and the v
 scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
 schema/changelog.cue    the contract: the record of a release, a milestone, a revival
 examples/changelog/     a changelog as the action writes it, rewritten by UPDATE_EXAMPLES=1 npm test
+examples/link.json      the link of the example release for the hubs, rewritten the same way
 tests/                  unit tests and the publication against an in-memory GitHub
 docs/                   the site at changelog-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/ the release notes, also the bodies of the GitHub releases
@@ -50,12 +53,13 @@ Workflow rules:
 
 ## The contract
 
-`schema/changelog.cue` is the contract with every changelog repository and with every project.
+`schema/changelog.cue` is the contract with every changelog repository, with every project, and with the hubs that take the link of `command: link` (`#Link`).
 
 - A change that a changelog repository must follow is a new minor version before 1.0. Examples: a new required field, a narrower rule, a new type. v0.1.2 made `schema: 1` stricter in place as a patch, once, by the owner's decision; it is no precedent.
 - A rule that a writer still admitted can break comes with a new `schema` number, which the check takes next to the old one; a changelog repository moves to it before any project does. A rule no writer can break may be required in place, after every record the changelog repository holds is checked against it. `docs/content/changelog-repository.md` has the rule and the procedures of the registry.
 - The rules of a changelog repository live in `scripts/check.mjs`, and `publish` runs them on its record: never write a rule only in the prose.
-- `README.md` holds the project's side ("What a project provides") and the repository's side ("What a changelog repository provides"). Change them together with the schema and the code.
+- `README.md` holds the project's side ("What a project provides"), the hubs' side ("The link for the hubs") and the repository's side ("What a changelog repository provides"). Change them together with the schema and the code.
+- The link is the record's own `links.notes` and `slogan`, never more: a hub takes `url` and `slogan` only, and `#LinkSlogan` is the slogan every hub's line takes. A change of its form is a change of the hubs' schemas too.
 - The record's bytes are canonical: two runs of one release must write the same bytes, which a test keeps. A change of the key order or of escaping rewrites nothing that is already published, but it makes a rerun warn.
 
 Privacy: a changelog repository may be private. The log of the public job carries only:

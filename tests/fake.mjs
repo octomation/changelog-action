@@ -34,7 +34,7 @@ The body is not announced.
 
 export function world(over = {}) {
   const w = {
-    repo: { id: CALLER_ID, full_name: CALLER, description: '📅 AI-native reminders in an Obsidian vault.', homepage: 'https://reminders.octolab.org/' },
+    repo: { id: CALLER_ID, full_name: CALLER, description: '📅 AI-native reminders in an Obsidian vault.', homepage: 'https://reminders.octolab.org/', private: false, visibility: 'public' },
     tagRef: { object: { type: 'tag', sha: 'tagobj' } },
     tagObj: { tag: TAG, object: { type: 'commit', sha: SHA }, verification: { verified: true } },
     release: { draft: false, prerelease: false, published_at: '2026-12-03T09:12:44Z' },

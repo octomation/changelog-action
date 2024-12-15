@@ -140,9 +140,9 @@ test('no changelog/ is a problem', () => {
 })
 
 test('changelog-action check: flags and exit codes', async () => {
-  assert.deepEqual(parse(['check']).opts, { root: '.', gate: 'optional' })
-  assert.deepEqual(parse(['check', '--root', 'x', '--gate', 'required']).opts, { root: 'x', gate: 'required' })
-  assert.deepEqual(parse(['check', '--root=x', '--gate=required']).opts, { root: 'x', gate: 'required' })
+  assert.deepEqual(parse(['check']).opts, { command: 'check', root: '.', gate: 'optional' })
+  assert.deepEqual(parse(['check', '--root', 'x', '--gate', 'required']).opts, { command: 'check', root: 'x', gate: 'required' })
+  assert.deepEqual(parse(['check', '--root=x', '--gate=required']).opts, { command: 'check', root: 'x', gate: 'required' })
   for (const args of [[], ['render'], ['check', '--gate', 'optional'], ['check', '--root'], ['check', 'x']]) assert.ok(parse(args).error, args.join(' '))
 
   const out = []

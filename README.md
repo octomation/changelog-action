@@ -46,7 +46,7 @@ jobs:
           owner: <owner of the changelog repository>
           repositories: <its name>
       - name: Announce the release
-        uses: octomation/changelog-action@v0.1.2
+        uses: octomation/changelog-action@v0.2.0
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: <owner>/<changelog repository>
@@ -88,7 +88,7 @@ Outputs:
 ```yaml
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.1.2
+  uses: octomation/changelog-action@v0.2.0
   with:
     command: check
     source-tag: ${{ inputs.tag || github.ref_name }}
@@ -168,7 +168,7 @@ A sample record, byte for byte as the action writes it:
     "notes": "https://reminders.octolab.org/changelog/v0.1.1/"
   },
   "thumb": "thumb.png",
-  "publisher": "octomation/changelog-action@v0.1.2"
+  "publisher": "octomation/changelog-action@v0.2.0"
 }
 ```
 

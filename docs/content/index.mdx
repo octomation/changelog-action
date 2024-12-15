@@ -1,6 +1,6 @@
 ---
 title: Releases announce themselves.
-description: changelog-action publishes the announcement of a stable release. After the release, one job of the project’s release workflow writes one record, changelog/<date>-<project>-<tag>/index.json with the project’s picture next to it, into the changelog repository the caller names, checked against one schema and committed in one commit signed by GitHub. Documentation for changelog-action v0.1.2.
+description: changelog-action publishes the announcement of a stable release. After the release, one job of the project’s release workflow writes one record, changelog/<date>-<project>-<tag>/index.json with the project’s picture next to it, into the changelog repository the caller names, checked against one schema and committed in one commit signed by GitHub. Documentation for changelog-action v0.2.0.
 ---
 
 import Link from 'next/link'
@@ -9,11 +9,11 @@ import { Reveal } from '../components/reveal'
 
 <div className="cl-home">
   <section className="cl-hero">
-    <Link className="release-pill" href="/changelog/v0.1.2/">Latest release · v0.1.2 <span aria-hidden="true">↗</span></Link>
+    <Link className="release-pill" href="/changelog/v0.2.0/">Latest release · v0.2.0 <span aria-hidden="true">↗</span></Link>
     <h1>Releases <em>announce themselves.</em></h1>
     <p className="cl-lead">changelog-action is the GitHub Action that publishes the announcement of a release. After a stable release, one job of the project’s release workflow writes one record of it into the changelog repository the caller names, and that repository builds its feed from the records. Nobody writes the announcement by hand.</p>
     <div className="cl-hero-actions">
-      <Command label="the action" prompt="">{'uses: octomation/changelog-action@v0.1.2'}</Command>
+      <Command label="the action" prompt="">{'uses: octomation/changelog-action@v0.2.0'}</Command>
       <Link className="button-text" href="/quick-start/">Get started <span aria-hidden="true">→</span></Link>
     </div>
     <p className="hero-note">A node24 action · no checkout, no clone · one record per stable release · open source, MIT</p>
@@ -90,7 +90,7 @@ import { Reveal } from '../components/reveal'
     <div className="cl-tile"><DecisionDemo /></div>
   </section>
 
-  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.1.2 — The check ships with the contract.</h2><p>A changelog repository runs the action's own check of its records, the schema requires every key it describes, a name belongs to one repository for good, and a project checks its note before the release exists.</p></div><Link className="button-primary" href="/changelog/v0.1.2/">Read the release <span aria-hidden="true">→</span></Link></section>
+  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.0 — The hubs show the note of the release.</h2><p>Command link gives the hubs of OctoLab the note of a release on the project's site and its slogan, the schema describes that link, and changelog-action connect writes its step into the publisher's cd.hub.yml.</p></div><Link className="button-primary" href="/changelog/v0.2.0/">Read the release <span aria-hidden="true">→</span></Link></section>
 
   <section className="cl-install">
     <div>
@@ -99,7 +99,7 @@ import { Reveal } from '../components/reveal'
       <p>Write the release note with its slogan, render the picture, ask the owner to admit the project, and add the changelog job after the release.</p>
     </div>
     <div className="install">
-      <Command label="the action" prompt="">{'uses: octomation/changelog-action@v0.1.2'}</Command>
+      <Command label="the action" prompt="">{'uses: octomation/changelog-action@v0.2.0'}</Command>
       <Command label="the heading of the release note" prompt="">{'# vX.Y.Z — Slogan.'}</Command>
       <Command label="rerun the failed job">{'gh run rerun <run-id> --failed'}</Command>
     </div>

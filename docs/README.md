@@ -1,6 +1,6 @@
 # changelog-action documentation
 
-An English site for changelog-action v0.1.2: a landing page that plays one release from the tag to its record in a changelog repository, the guides of a project and of a changelog repository, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
+An English site for changelog-action v0.2.0: a landing page that plays one release from the tag to its record in a changelog repository, the guides of a project and of a changelog repository, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
 
 The release notes in `content/changelog/` and the picture `public/thumb.png` are also read by the release workflow: keep their paths.
 

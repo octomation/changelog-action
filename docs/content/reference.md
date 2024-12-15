@@ -6,7 +6,7 @@ description: The reference of changelog-action — every input and output of act
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/changelog-action@v0.1.2
+- uses: octomation/changelog-action@v0.2.0
   with:
     token: ${{ steps.changelog.outputs.token }}
     catalog-repository: <owner>/<changelog repository>
@@ -55,7 +55,7 @@ Before the release exists, and before the tag is locked by it, a project checks 
   with: { persist-credentials: false }
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.1.2
+  uses: octomation/changelog-action@v0.2.0
   with:
     command: check
     source-tag: ${{ inputs.tag || github.ref_name }}
@@ -116,7 +116,7 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Publisher: octomation/changelog-action@v0.1.2
+Publisher: octomation/changelog-action@v0.2.0
 ```
 
 One commit on `main` of the changelog repository, signed by GitHub, with `changelog/<date>-<project>-<tag>/index.json` and, when there is a picture, `thumb.png`.

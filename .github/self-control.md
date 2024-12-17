@@ -20,4 +20,4 @@ Overrides in `docs/package.json`, the same as in the sibling actions:
 ## Follow-ups without an issue
 
 - [ ] **With the rollout of v0.1.0**: every project that announces on kamil.samigullin.info moves to the `changelog` job in its own release. Done: harness (v0.2.3), install-action (v0.3.0, octomation/install-action#4 closed), skills-action (v0.3.0, octomation/skills-action#7 closed). Left, their latest records still `manual`: brew-action (octomation/brew-action#3), vanity-action (octomation/vanity-action#4), and maintainer, indexit, pulse, sushi, reminders, from the quick start at https://changelog-action.octolab.org/quick-start/. Proven when a release of each appears on the site from its own job.
-- [ ] **After every hub domain is released** (the release plan of the hub redesign, §3.5): `link --hub` over a working copy of the chronology (delta Д4.6), run locally, released as a patch. Proven when the hubs' initial records get `neighbors.changelog` from it.
+- [ ] **After every hub domain is released**: `link --hub` over a working copy of the chronology, run locally, released as a patch. Proven when the hubs' initial records get `neighbors.changelog` from it.

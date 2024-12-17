@@ -14,7 +14,7 @@
 // the release workflow. A region of the same version and text is left alone,
 // a changed or older one is replaced whole, a newer one is left with a note.
 // Text outside the region is never touched. Without cd.hub.yml it writes the
-// skeleton of delta Д14.1 with the region, as a hub action's skill would.
+// skeleton of cd.hub.yml with the region, as a hub action's skill would.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -29,7 +29,7 @@ export const DEFAULT_NOTE = 'docs/content/changelog/{tag}.md'
 const ACTION = 'octomation/changelog-action'
 const INDENT = '      '
 
-// SKELETON is the canonical text of cd.hub.yml, version 1 (delta Д14.1),
+// SKELETON is the canonical text of cd.hub.yml, version 1,
 // verbatim: the hub actions' skills write the same bytes.
 export const SKELETON = `# hub:cd.hub v1 — the hub actions' skills manage the hub: blocks; edit outside them freely
 name: Hubs
@@ -116,8 +116,8 @@ export function region({ uses, notesUrl, note }) {
   ]
 }
 
-// usesOf is the reference of the action: ./ in the action's own repository
-// (delta Д14.6), the commit given, or the tag of this version until the
+// usesOf is the reference of the action: ./ in the action's own
+// repository, the commit given, or the tag of this version until the
 // release has a commit to pin.
 export function usesOf({ self, pin, version, kept }) {
   if (self) return './'

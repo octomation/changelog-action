@@ -1,5 +1,5 @@
 // changelog-action connect: the region of the changelog in cd.hub.yml, by
-// the rules of the hub skills (delta Д14.2): its place in the alphabet, an
+// the rules of the hub skills: its place in the alphabet, an
 // empty second run, a replaced older region, refusals that change nothing.
 
 import assert from 'node:assert/strict'
@@ -125,7 +125,7 @@ test('the action itself uses ./ and a note other than the default', () => {
   }
 })
 
-test('without cd.hub.yml the skeleton of delta Д14.1 comes with the region', () => {
+test('without cd.hub.yml the skeleton of cd.hub.yml comes with the region', () => {
   const root = repo({})
   try {
     assert.equal(connect({ root, notesUrl: NOTES, version: '0.2.0' }).status, 'created')

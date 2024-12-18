@@ -5,7 +5,7 @@
 // before anything is written. No clone, no branch. See README.md.
 
 import { placeProblems } from './check.mjs'
-import { ensureCue, vet } from './cue.mjs'
+import { ensureCue } from './cue.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { admitted } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
@@ -13,6 +13,7 @@ import { cardOf, checkPicture, readNote } from './note.mjs'
 import {
   canonical, dayOf, kindOf, matchesKey, NAME, PICTURE_FILE, plainURL, PRERELEASE, RECORD_FILE, recordDir, releaseRecord, ROOT, STABLE, toSecond,
 } from './record.mjs'
+import { vet } from './schema.mjs'
 
 export const ATTEMPTS = 5
 export const KINDS = ['cli', 'app', 'action', 'service', 'library', 'research', 'catalog', 'template', 'site']

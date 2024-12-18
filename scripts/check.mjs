@@ -18,10 +18,10 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { vetFiles } from './cue.mjs'
 import { registryOf, VARIABLE } from './gate.mjs'
 import { checkPicture } from './note.mjs'
 import { PICTURE_FILE, RECORD_FILE, ROOT } from './record.mjs'
+import { vetFiles } from './schema.mjs'
 
 // DEFINITIONS maps the type of a record to its definition in the schema.
 export const DEFINITIONS = { release: '#Release', milestone: '#Milestone', revival: '#Revival' }

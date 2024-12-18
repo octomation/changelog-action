@@ -16,7 +16,8 @@ scripts/cli.mjs         changelog-action check and connect, the package's comman
 scripts/note.mjs        what a project provides: the release note, the picture, the card
 scripts/record.mjs      the record, its path, its URLs and its canonical bytes
 scripts/gate.mjs        PUB_CHANGELOG: parsing, decisions, the command that admits a project
-scripts/cue.mjs         cue v0.18.0, downloaded and checked by sha256, and the vet of records
+scripts/cue.mjs         cue v0.18.0, downloaded and checked by sha256; the same file in every hub action
+scripts/schema.mjs      schema/changelog.cue: the vet of records and links
 scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
 schema/changelog.cue    the contract: the record of a release, a milestone, a revival
 examples/changelog/     a changelog as the action writes it, rewritten by UPDATE_EXAMPLES=1 npm test
@@ -29,7 +30,7 @@ docs/public/thumb.png   the picture of the project, rendered from docs/scripts/t
 .github/settings.json   the Pages domain, with HTTPS enforced
 ```
 
-The action has no npm dependencies and no build. The package (`files`) is `bin/`, `examples/`, `schema/` and `scripts/`: a changelog repository pins it and runs `changelog-action check`. The site in `docs/` has dependencies of its own, in `docs/package.json`; the action never loads them. Node 22 or later locally, with cue v0.18.0 on `PATH`; if it is missing, the tests download it like the action does.
+The action has no npm dependencies and no build. The package (`files`) is `bin/`, `examples/`, `schema/` and `scripts/`: a changelog repository pins it and runs `changelog-action check`. The site in `docs/` has dependencies of its own, in `docs/package.json`; the action never loads them. Node 22 or later locally, with cue v0.18.0 on `PATH` (or `CUE_BIN` naming it); if it is missing, the tests download it like the action does.
 
 ## Checks
 

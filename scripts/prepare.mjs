@@ -10,12 +10,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { placeProblems } from './check.mjs'
-import { ensureCue, vet } from './cue.mjs'
+import { ensureCue } from './cue.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { client, encodePath } from './github.mjs'
 import { checkPicture, readNote } from './note.mjs'
 import { cardFrom, KINDS, REPOSITORY } from './publish.mjs'
 import { canonical, dayOf, kindOf, NAME, PICTURE_FILE, plainURL, RECORD_FILE, recordDir, releaseRecord, ROOT, STABLE, toSecond } from './record.mjs'
+import { vet } from './schema.mjs'
 
 const refuse = (message) => {
   throw new RefusedError(message)

@@ -3,9 +3,10 @@ import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { ensureCue, vet } from '../scripts/cue.mjs'
+import { ensureCue } from '../scripts/cue.mjs'
 import { RefusedError } from '../scripts/errors.mjs'
 import { publish } from '../scripts/publish.mjs'
+import { vet } from '../scripts/schema.mjs'
 import { CALLER, CALLER_ID, CATALOG, clients, forbidden, png, SHA, TAG, world } from './fake.mjs'
 
 const cue = await ensureCue()

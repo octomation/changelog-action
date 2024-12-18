@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { main } from '../scripts/action.mjs'
-import { ensureCue, vet } from '../scripts/cue.mjs'
+import { ensureCue } from '../scripts/cue.mjs'
 import { decide, registration, registryOf, sharing } from '../scripts/gate.mjs'
 import { cardOf, checkPicture, frontMatter, heading, readNote, sloganOf } from '../scripts/note.mjs'
 import { canonical, matchesKey, releaseRecord, toSecond } from '../scripts/record.mjs'
+import { vet } from '../scripts/schema.mjs'
 import { png } from './fake.mjs'
 
 test('front matter: flat lines, quoted values, no front matter at all', () => {

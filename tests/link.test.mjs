@@ -8,8 +8,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { main } from '../scripts/action.mjs'
-import { ensureCue, vet } from '../scripts/cue.mjs'
+import { ensureCue } from '../scripts/cue.mjs'
 import { linkSlogan } from '../scripts/link.mjs'
+import { vet } from '../scripts/schema.mjs'
 import { CALLER, clients, NOTE, TAG, world } from './fake.mjs'
 
 const cue = await ensureCue()

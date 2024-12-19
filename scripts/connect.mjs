@@ -15,7 +15,10 @@
 // a changed or older one is replaced whole, a newer one is left with a note.
 // Text outside the region is never touched. Without cd.hub.yml it writes the
 // skeleton of cd.hub.yml with the region, as a hub action's skill would.
+// The step pins the action by the commit of the tag of this version, read
+// with git ls-remote at every run, as the hub actions' skills pin theirs.
 
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
@@ -29,8 +32,8 @@ export const DEFAULT_NOTE = 'docs/content/changelog/{tag}.md'
 const ACTION = 'octomation/changelog-action'
 const INDENT = '      '
 
-// SKELETON is the canonical text of cd.hub.yml, version 1,
-// verbatim: the hub actions' skills write the same bytes.
+// SKELETON is the canonical text of cd.hub.yml, version 1, verbatim: the
+// cd.hub.yml template of the hub actions' skills, the same bytes.
 export const SKELETON = `# hub:cd.hub v1 — the hub actions' skills manage the hub: blocks; edit outside them freely
 name: Hubs
 on:
@@ -60,10 +63,11 @@ jobs:
           TAG: \${{ inputs.tag }}
         run: |
           if [ -z "$TAG" ]; then
-            TAG=$(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name' \\
+            TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \\
+              --jq '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name' \\
               | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' | sort -V | tail -n 1)
           fi
-          [ -n "$TAG" ] || { echo "::error::no stable vX.Y.Z tag"; exit 1; }
+          [ -n "$TAG" ] || { echo "::error::no stable vX.Y.Z release"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
   links:
     name: Links
@@ -116,13 +120,48 @@ export function region({ uses, notesUrl, note }) {
   ]
 }
 
-// usesOf is the reference of the action: ./ in the action's own
-// repository, the commit given, or the tag of this version until the
-// release has a commit to pin.
-export function usesOf({ self, pin, version, kept }) {
-  if (self) return './'
-  if (pin) return `${ACTION}@${pin} # v${version}`
-  return kept || `${ACTION}@v${version} # pin: sha after release`
+// usesOf is the reference of the action and a note, { uses, note }: ./ in
+// the action's own repository; the commit given by --pin; else the commit of
+// the tag of this version, resolved now; else, without the network or the
+// tag, a commit the region pins already, kept; else the tag itself, marked,
+// until a run with the network pins its commit.
+export function usesOf({ self, pin, version, kept, resolve = tagCommit }) {
+  if (self) return { uses: './', note: null }
+  const tag = `v${version}`
+  if (pin) return { uses: `${ACTION}@${pin} # ${tag}`, note: null }
+  const r = resolve(tag)
+  if (r.sha) return { uses: `${ACTION}@${r.sha} # ${tag}`, note: null }
+  if (kept) return { uses: kept, note: `${ACTION} ${tag} could not be resolved to a commit (${r.why}); the commit the region pins is kept: ${kept.replace(`${ACTION}@`, '')}` }
+  return { uses: `${ACTION}@${tag} # pin: sha after release`, note: `${ACTION} ${tag} could not be resolved to a commit (${r.why}); the step takes the tag for now: run connect again with the network to pin its commit` }
+}
+
+// REMOTE: where the tags of the action are read; CHANGELOG_ACTION_PIN_REMOTE
+// names another repository.
+export const REMOTE = 'https://github.com/octomation/changelog-action.git'
+
+// tagCommit reads the commit of a tag with git ls-remote, a read: an
+// annotated tag is peeled to its commit (the line ^{}), never the tag object;
+// a lightweight tag is the commit itself. { sha } or { sha: null, why }.
+export function tagCommit(tag, { remote = process.env.CHANGELOG_ACTION_PIN_REMOTE || REMOTE } = {}) {
+  // a remote that reads as an option would be one (--upload-pack=…)
+  if (String(remote).startsWith('-')) return { sha: null, why: `${remote}: not a repository` }
+  let out
+  try {
+    out = execFileSync('git', ['-c', 'protocol.ext.allow=never', 'ls-remote', '--tags', remote, `refs/tags/${tag}`, `refs/tags/${tag}^{}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 30000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    })
+  } catch (e) {
+    const why = String(e.stderr || e.message || '').trim().split('\n').filter(Boolean).pop() || 'failed'
+    return { sha: null, why: `git ls-remote ${remote}: ${why}` }
+  }
+  const refs = new Map(out.split('\n').filter(Boolean).map((l) => l.split('\t').reverse()))
+  const sha = refs.get(`refs/tags/${tag}^{}`) ?? refs.get(`refs/tags/${tag}`)
+  if (!sha) return { sha: null, why: `no tag ${tag} in ${remote}` }
+  if (!/^[0-9a-f]{40}$/.test(sha)) return { sha: null, why: `git ls-remote ${remote}: ${tag} is ${sha}, not a commit` }
+  return { sha }
 }
 
 const unquote = (v) => {
@@ -189,9 +228,10 @@ export function regions(lines) {
 const diff = (before, after) => [...before.map((l) => `- ${l}`), ...after.map((l) => `+ ${l}`)].join('\n')
 
 // connect writes the region into root/.github/workflows/cd.hub.yml and
-// returns { status, message, diff? }: status is created (from the
-// skeleton), added, updated, unchanged or newer. opts: root, notesUrl, note, pin,
-// version.
+// returns { status, message, diff?, note? }: status is created (from the
+// skeleton), added, updated, unchanged or newer; note, when the step could
+// not be pinned by the commit of this version's tag. opts: root, notesUrl,
+// note, pin, version, resolve (tagCommit by default).
 export function connect(opts) {
   const root = opts.root || '.'
   const file = join(root, WORKFLOW)
@@ -227,13 +267,15 @@ export function connect(opts) {
   const note = pick('note', opts.note) || DEFAULT_NOTE
   if (note.includes('${{') || !/^[A-Za-z0-9._/{}-]+$/.test(note)) throw new UsageError(`note ${note} is not a plain path; nothing was changed`)
   const kept = old.map((l) => /^\s*uses:\s*(octomation\/changelog-action@[0-9a-f]{40} # v\d+\.\d+\.\d+)\s*$/.exec(l)?.[1]).find(Boolean)
-  const want = region({ uses: usesOf({ self, pin: opts.pin, version: opts.version, kept }), notesUrl, note })
+  const uses = usesOf({ self, pin: opts.pin, version: opts.version, kept, resolve: opts.resolve })
+  const want = region({ uses: uses.uses, notesUrl, note })
+  const noted = uses.note ? { note: uses.note } : {}
 
   if (mine) {
-    if (mine.version === REGION_VERSION && old.join('\n') === want.join('\n')) return { status: 'unchanged', message: `${WORKFLOW}: the region hub:link:${CHANNEL} v${REGION_VERSION} is up to date` }
+    if (mine.version === REGION_VERSION && old.join('\n') === want.join('\n')) return { status: 'unchanged', message: `${WORKFLOW}: the region hub:link:${CHANNEL} v${REGION_VERSION} is up to date`, ...noted }
     lines.splice(mine.from, old.length, ...want)
     writeFileSync(file, lines.join('\n'))
-    return { status: 'updated', message: `${WORKFLOW}: the region hub:link:${CHANNEL} replaced with v${REGION_VERSION}`, diff: diff(old, want) }
+    return { status: 'updated', message: `${WORKFLOW}: the region hub:link:${CHANNEL} replaced with v${REGION_VERSION}`, diff: diff(old, want), ...noted }
   }
   const before = found.list.filter((r) => r.channel < CHANNEL).at(-1)
   const at = before ? before.to + 1 : found.begin + 1
@@ -243,7 +285,7 @@ export function connect(opts) {
   const message = created
     ? `${WORKFLOW}: created from the skeleton hub:cd.hub v1 with the region hub:link:${CHANNEL} v${REGION_VERSION}; the job hub of the release workflow, which calls it, and the jobs that publish come with the skills of the hub actions`
     : `${WORKFLOW}: the region hub:link:${CHANNEL} v${REGION_VERSION} added`
-  return { status: created ? 'created' : 'added', message, diff: diff([], want) }
+  return { status: created ? 'created' : 'added', message, diff: diff([], want), ...noted }
 }
 
 // isSelf tells whether root is the action's own repository: its action.yml

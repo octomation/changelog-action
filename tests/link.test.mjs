@@ -61,7 +61,7 @@ test('link gives the note of the release and its slogan, as the record has them'
   const r = await run()
   assert.equal(r.code, 0, r.logs.join('\n'))
   const json = '{"url":"https://reminders.octolab.org/changelog/v0.1.1/","slogan":"Deadline windows for you and your agents"}'
-  assert.equal(r.out, `link=${json}\n`)
+  assert.equal(r.out, `decision=link\nchanged=false\nlink=${json}\n`)
   assert.equal(r.file, `${json}\n`)
   assert.ok(r.logs.includes(`changelog link: ${json}`))
   // the link is the record's own links.notes and slogan
@@ -94,10 +94,10 @@ test('#Link takes the url alone and refuses what a hub would refuse', () => {
 test('the input tag wins over source-tag, which stands in when tag is empty', async () => {
   const r = await run({ INPUT_TAG: '', 'INPUT_SOURCE-TAG': TAG })
   assert.equal(r.code, 0, r.logs.join('\n'))
-  assert.match(r.out, /^link=\{"url":"https:\/\/reminders\.octolab\.org\/changelog\/v0\.1\.1\/"/)
+  assert.match(r.out, /^decision=link\nchanged=false\nlink=\{"url":"https:\/\/reminders\.octolab\.org\/changelog\/v0\.1\.1\/"/)
 })
 
-test('no link, no file, an empty output and a green step', async (t) => {
+test('no link, no file, an empty output, decision none and a green step', async (t) => {
   for (const [name, over, opts, reason] of [
     ['a prerelease', { INPUT_TAG: 'v0.1.1-rc.1' }, {}, /v0\.1\.1-rc\.1 is not a stable release tag/],
     ['a branch', { INPUT_TAG: 'main' }, {}, /main is not a stable release tag/],
@@ -113,7 +113,7 @@ test('no link, no file, an empty output and a green step', async (t) => {
     await t.test(name, async () => {
       const r = await run(over, opts)
       assert.equal(r.code, 0, r.logs.join('\n'))
-      assert.equal(r.out, 'link=\n')
+      assert.equal(r.out, 'decision=none\nchanged=false\nlink=\n')
       assert.equal(r.file, null)
       assert.ok(r.logs.some((l) => reason.test(l)), r.logs.join('\n'))
     })

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { UsageError } from './errors.mjs'
+import { RefusedError, UsageError } from './errors.mjs'
 import { link } from './link.mjs'
 import { prepare } from './prepare.mjs'
 import { publish } from './publish.mjs'
@@ -69,7 +69,7 @@ async function check(env, deps, publisher) {
     },
     deps,
   )
-  writeOutputs({ project: out.project, title: out.title, 'body-file': out.bodyFile }, env)
+  writeOutputs({ decision: 'pass', changed: false, project: out.project, title: out.title, 'body-file': out.bodyFile }, env)
   if (env.GITHUB_STEP_SUMMARY) {
     appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n| Project | Release | Check |\n|:--|:--|:--|\n| ${cell(out.project)} | ${cell(tag)} | passes |\n`)
   }
@@ -77,8 +77,8 @@ async function check(env, deps, publisher) {
 }
 
 // linkStep runs command: link, the link of the changelog for the hubs: it
-// prints the link, sets the output link and writes link-file; no link, no
-// file and an empty output.
+// prints the link, sets the output link and writes link-file, decision link;
+// no link, no file, an empty output and decision none.
 async function linkStep(env, deps) {
   const workspace = env.GITHUB_WORKSPACE || '.'
   // the file of an earlier run goes first: a failure below leaves no link
@@ -104,7 +104,7 @@ async function linkStep(env, deps) {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, `${json}\n`)
   }
-  writeOutputs({ link: json }, env)
+  writeOutputs({ decision: json ? 'link' : 'none', changed: false, link: json }, env)
   const log = deps.log || console.log
   log(json ? `changelog link: ${json}` : `changelog link: none, ${out.reason}`)
   if (env.GITHUB_STEP_SUMMARY) {
@@ -115,8 +115,8 @@ async function linkStep(env, deps) {
 
 export async function main(env = process.env, deps = {}) {
   const publisher = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/changelog-action'}@v${VERSION}`
+  const command = input('command', env) || 'publish'
   try {
-    const command = input('command', env) || 'publish'
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be ${COMMANDS.join(' or ')}, not ${command}`)
     if (command === 'check') return await check(env, deps, publisher)
     if (command === 'link') return await linkStep(env, deps)
@@ -151,6 +151,8 @@ export async function main(env = process.env, deps = {}) {
     return 0
   } catch (err) {
     console.log(`::error::${escape(err.message)}`)
+    // check refuses a release that the announcement would refuse
+    if (command === 'check' && err instanceof RefusedError) writeOutputs({ decision: 'refuse', changed: false }, env)
     return err instanceof UsageError ? 2 : 1
   }
 }

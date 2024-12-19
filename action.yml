@@ -86,10 +86,12 @@ inputs:
 outputs:
   decision:
     description: >-
-      What publish did: publish (wrote the record), unchanged (the changelog
-      repository announces the release already), skip (a prerelease).
+      What the run did. publish: publish (wrote the record), unchanged (the
+      changelog repository announces the release already), skip (a
+      prerelease). check: pass, or refuse (the step fails). link: link, or
+      none (no link).
   changed:
-    description: Whether this run wrote a commit.
+    description: Whether this run wrote a commit; false for check and link.
   commit:
     description: A commit of the changelog repository that holds the record, the head of main when it was there already; empty in a dry run or a skip.
   path:

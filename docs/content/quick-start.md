@@ -73,7 +73,7 @@ jobs:
       # the gate needs to read PUB_CHANGELOG
       - name: Mint the changelog token
         id: changelog
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.RELEASER_CLIENT_ID }}
           private-key: ${{ secrets.RELEASER_KEY }}

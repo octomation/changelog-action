@@ -35,8 +35,8 @@ description: The reference of changelog-action — every input and output of act
 
 | Output | What it is |
 |:--|:--|
-| `decision` | What the run did: `publish` (wrote the record), `unchanged` (the changelog repository announces the release already), `skip` (a prerelease). |
-| `changed` | Whether this run wrote a commit. |
+| `decision` | What the run did. `publish`: `publish` (wrote the record), `unchanged` (the changelog repository announces the release already), `skip` (a prerelease). `check`: `pass`, or `refuse` when the step fails on a refusal. `link`: `link`, or `none` when there is no link. |
+| `changed` | Whether this run wrote a commit; `false` for `check` and `link`. |
 | `commit` | A commit of the changelog repository that holds the record, the head of `main` when it was there already; empty in a dry run or a skip. |
 | `path` | The path of the record in the changelog repository. |
 | `project` | The project's name in the changelog repository. |
@@ -44,14 +44,14 @@ description: The reference of changelog-action — every input and output of act
 | `body-file` | `check`: a file under `RUNNER_TEMP` that holds the release note after its heading, the body of the GitHub release. |
 | `link` | `link`: the link of the release for the hubs, one JSON object `{"url", "slogan"}`; empty when there is none. |
 
-`check` sets `project`, `title` and `body-file`; `link` sets `link`; `publish` sets the other four and `project`. A dry run that would publish sets `decision` to `publish` and `path` to where the record would be, with `changed` false. A refusal fails the step and sets no output.
+Every command sets `decision` and `changed`. `check` sets `project`, `title` and `body-file` too; `link` sets `link`; `publish` sets `commit`, `path` and `project`. A dry run that would publish sets `decision` to `publish` and `path` to where the record would be, with `changed` false. A refusal fails the step: `check` sets `decision` to `refuse` and `changed` to `false`, `publish` sets no output.
 
 ## command: check
 
 Before the release exists, and before the tag is locked by it, a project checks what it can prepare: the note and the picture of the workspace, and the card of its repository on GitHub. The action builds from them the record the release would get, runs the rules of a changelog repository's check and the schema on it, and gives the title and the body of the release:
 
 ```yaml
-- uses: actions/checkout@v7.0.1
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
   with: { persist-credentials: false }
 - name: Check the note and the picture
   id: note
@@ -78,7 +78,7 @@ In the job `links` of `cd.hub.yml`, from a checkout of the tag, `link` gives the
 ```yaml
 - name: Link changelog
   continue-on-error: true
-  uses: octomation/changelog-action@<sha> # v0.2.0
+  uses: octomation/changelog-action@v0.2.0
   with:
     command: link
     tag: ${{ needs.tag.outputs.tag }}
@@ -154,7 +154,7 @@ npx changelog-action check [--root DIR] [--gate required]
 A publisher writes the region of the changelog into its `cd.hub.yml` with the package; see [the link for the hubs](/hubs/).
 
 ```sh
-npx github:octomation/changelog-action#<sha> connect [--root DIR] [--notes-url URL] [--note PATH] [--pin SHA]
+npx github:octomation/changelog-action#v0.2.0 connect [--root DIR] [--notes-url URL] [--note PATH] [--pin SHA]
 ```
 
 | Flag | What it is |
@@ -162,7 +162,7 @@ npx github:octomation/changelog-action#<sha> connect [--root DIR] [--notes-url U
 | `--root DIR` | The root of the project: the file is `DIR/.github/workflows/cd.hub.yml`. The current directory by default. |
 | `--notes-url URL` | The `notes-url` of the step; the region's own, or the one of the announcement step in the release workflow, by default. |
 | `--note PATH` | The `note` of the step when it is not `docs/content/changelog/{tag}.md`. |
-| `--pin SHA` | The commit of the action's release to pin, `octomation/changelog-action@<sha> # vX.Y.Z`; a pinned commit in the region stays by default. |
+| `--pin SHA` | The commit of the action's release to pin, written as `@<sha> # vX.Y.Z`. Without it the step pins the commit of the tag of this version, read with `git ls-remote`; without the network, a commit the region pins already stays, else the tag is written with `# pin: sha after release` and a note. |
 
 | Code | When |
 |:--|:--|

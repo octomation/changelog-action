@@ -57,7 +57,7 @@ test('check gives the title and the body file without a token or a release', asy
   const r = await run()
   try {
     assert.equal(r.code, 0, r.logs.join('\n'))
-    const m = /^project=reminders\ntitle=v0\.1\.1 — Deadline windows for you and your agents\.\nbody-file=(.+)\n$/.exec(r.out)
+    const m = /^decision=pass\nchanged=false\nproject=reminders\ntitle=v0\.1\.1 — Deadline windows for you and your agents\.\nbody-file=(.+)\n$/.exec(r.out)
     assert.ok(m, r.out)
     assert.equal(readFileSync(m[1], 'utf8'), 'The body is not announced.\n')
     // the record it checked is logged, as publish logs it, with the commit of the tag
@@ -85,7 +85,8 @@ test('check refuses what the release would be refused for, or announce without',
     try {
       assert.notEqual(r.code, 0, String(expected))
       assert.match(r.logs.join('\n'), expected)
-      assert.equal(r.out, '')
+      // a refusal sets decision refuse (exit 1); a usage error, nothing (exit 2)
+      assert.equal(r.out, r.code === 1 ? 'decision=refuse\nchanged=false\n' : '', String(expected))
     } finally {
       r.cleanup()
     }

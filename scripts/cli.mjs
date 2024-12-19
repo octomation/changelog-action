@@ -15,7 +15,9 @@
 //
 // writes the region of the changelog, the step that gives the hubs the link
 // of the release, into DIR/.github/workflows/cd.hub.yml, from the shared
-// skeleton when there is none (scripts/connect.mjs).
+// skeleton when there is none (scripts/connect.mjs). The step pins the
+// commit of this version's tag, read with git ls-remote; --pin SHA names the
+// commit instead. Without the network it takes the tag and says so.
 //
 // Exit codes: 0 the records pass or the region is in place, 1 a problem was
 // found or cue is not available, 2 usage or a file connect will not change.
@@ -55,7 +57,7 @@ export function parse(args) {
   return { opts }
 }
 
-export async function cli(args, { env = process.env, out = console.log, err = console.error, cue } = {}) {
+export async function cli(args, { env = process.env, out = console.log, err = console.error, cue, resolve } = {}) {
   const { opts, error } = parse(args)
   if (error) {
     err(`changelog-action: ${error}\n${USAGE}`)
@@ -63,9 +65,10 @@ export async function cli(args, { env = process.env, out = console.log, err = co
   }
   if (opts.command === 'connect') {
     try {
-      const r = connect({ ...opts, version: VERSION })
+      const r = connect({ ...opts, version: VERSION, resolve })
       out(r.message)
       if (r.diff) out(r.diff)
+      if (r.note) err(`changelog-action: note: ${r.note}`)
       return 0
     } catch (e) {
       err(`changelog-action: ${e.message}`)

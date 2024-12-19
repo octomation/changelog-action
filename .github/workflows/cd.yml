@@ -48,13 +48,13 @@ jobs:
 
     steps:
       - name: Checkout the tag
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24.22.3 }
       # a release locks its tag for good: check everything before it exists
       - name: Check the tag
@@ -159,7 +159,7 @@ jobs:
       # the code that runs: the tag on a tag push, main on a dispatch
       - name: Checkout the action
         if: steps.preflight.outputs.ready == 'true'
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ github.sha }}', persist-credentials: false }
       # no permission-* inputs: the token inherits Variables: read, which
       # the gate needs to read PUB_CHANGELOG
@@ -190,7 +190,7 @@ jobs:
 
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
 
       - name: Send notification

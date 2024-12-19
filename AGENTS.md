@@ -27,7 +27,7 @@ docs/                   the site at changelog-action.octolab.org: Nextra, see do
 docs/content/changelog/ the release notes, also the bodies of the GitHub releases
 docs/public/thumb.png   the picture of the project, rendered from docs/scripts/thumb.html
 .github/scripts/pages.mjs  the Pages guardrails of cd.docs and doctor
-.github/settings.json   the Pages domain, with HTTPS enforced
+.github/settings.json   the Pages domain, with HTTPS enforced; SHA pins required for actions
 ```
 
 The action has no npm dependencies and no build. The package (`files`) is `bin/`, `examples/`, `schema/` and `scripts/`: a changelog repository pins it and runs `changelog-action check`. The site in `docs/` has dependencies of its own, in `docs/package.json`; the action never loads them. Node 22 or later locally, with cue v0.18.0 on `PATH` (or `CUE_BIN` naming it); if it is missing, the tests download it like the action does.
@@ -48,9 +48,11 @@ Maintenance runs on schedule: `cleanup.stale` marks and closes inactive issues a
 
 Workflow rules:
 - `permissions: contents: read` at the top, wider only on the job that needs it;
-- actions and Node.js pinned to exact versions;
+- every `uses:` pinned as the paragraph below says, and Node.js to an exact version;
 - `persist-credentials: false` on every checkout;
 - no `${{ }}` inside `run:`.
+
+Every `uses:` in the workflows and templates is pinned to a full commit SHA with the version in a comment (`@<sha> # vX.Y.Z`); `npx github:owner/repo#<sha>` likewise. Dependabot moves the `uses:` pins; the connection skill writes the publisher's pins on the action itself. Here that is `changelog-action connect`: it reads the commit of the tag of its own version with `git ls-remote` (an annotated tag peeled to its commit) and pins the action to that commit, with the version in a comment; `--pin <sha>` names the commit instead; without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and a note. The image of actionlint is pinned by its digest. `.github/settings.json` requires SHA pins (`actions.sha_pinning_required`); a tag pin fails the workflow on GitHub.
 
 ## The contract
 
@@ -96,7 +98,7 @@ Immutable releases are on: once a release is published, its tag can't be moved o
    - The announcement takes its slogan and description from this file.
    - Set `version` in `package.json`, update the version label in `docs/scripts/thumb.html`, and re-render `docs/public/thumb.png` (2400×1260): `PLAYWRIGHT_CHANNEL=chrome node docs/scripts/thumb.mjs`.
    - Rewrite the example, whose `publisher` is the version: `UPDATE_EXAMPLES=1 npm test`.
-   - Bring the site along: the note's label in `docs/content/changelog/_meta.js`, a card on top of `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), and every pin of the previous version; only old notes and changelog cards may keep it: `grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components`. Pages that describe a changed input, output, decision or message change with it; run the docs build of the Checks.
+   - Bring the site along: the note's label in `docs/content/changelog/_meta.js`, a card on top of `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), and every pin of the previous version; only old notes and changelog cards may keep it: `grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components`. A workflow example pinned by SHA (`@<sha> # vX.Y.W`) cannot name the commit of the release it is part of: it moves to the commit of the new tag in the first commit after the release. Pages that describe a changed input, output, decision or message change with it; run the docs build of the Checks.
 3. Write the tag annotation to a file outside the repository, following the previous tag.
 4. Tag, then push the note's commit together with the tag:
 

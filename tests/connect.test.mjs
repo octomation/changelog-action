@@ -1,18 +1,28 @@
 // changelog-action connect: the region of the changelog in cd.hub.yml, by
 // the rules of the hub skills: its place in the alphabet, an
-// empty second run, a replaced older region, refusals that change nothing.
+// empty second run, a replaced older region, refusals that change nothing,
+// the pin by the commit of the version's tag. No test reads the network: the
+// resolver is a fake, and tagCommit reads a local repository.
 
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { cli } from '../scripts/cli.mjs'
-import { connect, region, scalar, SKELETON, stepInputs } from '../scripts/connect.mjs'
+import { connect as write, region, scalar, SKELETON, stepInputs, tagCommit } from '../scripts/connect.mjs'
 
 const NOTES = 'https://maintainer.octolab.org/changelog/{tag}/'
 const SHA = 'a'.repeat(40)
+const RELEASED = 'c'.repeat(40)
+
+// OFFLINE and online(sha) stand for git ls-remote: without the network, and
+// with the tag of the version at the commit given.
+const OFFLINE = () => ({ sha: null, why: 'offline' })
+const online = (sha) => (tag) => (tag === 'v0.2.0' ? { sha } : { sha: null, why: `no tag ${tag}` })
+const connect = (opts) => write({ resolve: OFFLINE, ...opts })
 
 const channel = (name) => `      # hub:link:${name} v1
       - name: Link ${name}
@@ -189,11 +199,72 @@ test('changelog-action connect: flags, output and exit codes', async () => {
   try {
     const out = []
     const err = []
-    assert.equal(await cli(['connect', '--root', root, '--notes-url', NOTES], { out: (m) => out.push(m), err: (m) => err.push(m) }), 0, err.join('\n'))
+    assert.equal(await cli(['connect', '--root', root, '--notes-url', NOTES], { out: (m) => out.push(m), err: (m) => err.push(m), resolve: OFFLINE }), 0, err.join('\n'))
     assert.match(out[0], /hub:link:changelog v1 added/)
-    assert.equal(await cli(['connect', `--root=${root}`, '--pin', 'nope'], { out: (m) => out.push(m), err: (m) => err.push(m) }), 2)
-    assert.equal(await cli(['connect', '--gate', 'required'], { out: () => {}, err: () => {} }), 2)
+    assert.match(err.join('\n'), /^changelog-action: note: octomation\/changelog-action v\d+\.\d+\.\d+ could not be resolved to a commit \(offline\)/m)
+    assert.equal(await cli(['connect', `--root=${root}`, '--pin', 'nope'], { out: (m) => out.push(m), err: (m) => err.push(m), resolve: OFFLINE }), 2)
+    assert.equal(await cli(['connect', '--gate', 'required'], { out: () => {}, err: () => {}, resolve: OFFLINE }), 2)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the step pins the commit of the tag of its version; --pin overrides it', () => {
+  const root = repo({ '.github/workflows/cd.hub.yml': hub() })
+  try {
+    const asked = []
+    const r = write({ root, notesUrl: NOTES, version: '0.2.0', resolve: (tag) => (asked.push(tag), online(RELEASED)(tag)) })
+    assert.equal(r.status, 'added')
+    assert.equal(r.note, undefined)
+    assert.deepEqual(asked, ['v0.2.0'])
+    assert.equal(read(root), hub().replace('# hub:links begin\n', `# hub:links begin\n${ours({ uses: `octomation/changelog-action@${RELEASED} # v0.2.0` })}`))
+    assert.equal(write({ root, notesUrl: NOTES, version: '0.2.0', resolve: online(RELEASED) }).status, 'unchanged')
+    const pinned = write({ root, version: '0.2.0', pin: SHA, resolve: () => assert.fail('--pin reads no tag') })
+    assert.equal(pinned.status, 'updated')
+    assert.ok(read(root).includes(`        uses: octomation/changelog-action@${SHA} # v0.2.0\n`))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('without the network: a pinned commit is kept, else the tag with its mark, each with a note', () => {
+  const root = repo({ '.github/workflows/cd.hub.yml': hub() })
+  try {
+    const first = write({ root, notesUrl: NOTES, version: '0.2.0', resolve: OFFLINE })
+    assert.equal(first.status, 'added')
+    assert.ok(read(root).includes('        uses: octomation/changelog-action@v0.2.0 # pin: sha after release\n'))
+    assert.match(first.note, /v0\.2\.0 could not be resolved to a commit \(offline\); the step takes the tag for now/)
+    assert.equal(write({ root, version: '0.2.0', resolve: online(RELEASED) }).status, 'updated')
+    assert.ok(read(root).includes(`        uses: octomation/changelog-action@${RELEASED} # v0.2.0\n`))
+    const kept = write({ root, version: '0.2.0', resolve: OFFLINE })
+    assert.equal(kept.status, 'unchanged')
+    assert.match(kept.note, new RegExp(`the commit the region pins is kept: ${RELEASED} # v0\\.2\\.0`))
+    const next = write({ root, version: '0.2.1', resolve: (tag) => (tag === 'v0.2.1' ? { sha: SHA } : OFFLINE()) })
+    assert.equal(next.status, 'updated')
+    assert.ok(read(root).includes(`        uses: octomation/changelog-action@${SHA} # v0.2.1\n`))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('tagCommit peels an annotated tag to its commit and reads a lightweight one', () => {
+  const remote = mkdtempSync(join(tmpdir(), 'changelog-remote-'))
+  const git = (...args) => execFileSync('git', ['-C', remote, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  try {
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'one')
+    const one = git('rev-parse', 'HEAD')
+    git('tag', '-a', 'v0.2.0', '-m', 'v0.2.0')
+    git('commit', '-q', '--allow-empty', '-m', 'two')
+    const two = git('rev-parse', 'HEAD')
+    git('tag', 'v0.2.1')
+    assert.notEqual(git('rev-parse', 'v0.2.0'), one, 'the tag object is not the commit')
+    assert.deepEqual(tagCommit('v0.2.0', { remote }), { sha: one })
+    assert.deepEqual(tagCommit('v0.2.1', { remote }), { sha: two })
+    assert.match(tagCommit('v9.9.9', { remote }).why, /^no tag v9\.9\.9 in /)
+    assert.match(tagCommit('v0.2.0', { remote: '--upload-pack=x' }).why, /not a repository/)
+    assert.match(tagCommit('v0.2.0', { remote: join(remote, 'missing') }).why, /^git ls-remote /)
+  } finally {
+    rmSync(remote, { recursive: true, force: true })
   }
 })

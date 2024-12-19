@@ -1,5 +1,6 @@
 export default {
   index: { title: 'All releases', theme: { toc: false, breadcrumb: false } },
+  'v0.2.1': 'v0.2.1 — Pinned by commit, like the hub actions.',
   'v0.2.0': 'v0.2.0 — The hubs show the note of the release.',
   'v0.1.2': 'v0.1.2 — The check ships with the contract.',
   'v0.1.1': 'v0.1.1 — Admitting a project keeps the registry.',

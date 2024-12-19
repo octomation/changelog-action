@@ -34,7 +34,7 @@ A sample record, byte for byte as the action writes it:
     "notes": "https://reminders.octolab.org/changelog/v0.1.1/"
   },
   "thumb": "thumb.png",
-  "publisher": "octomation/changelog-action@v0.2.0"
+  "publisher": "octomation/changelog-action@v0.2.1"
 }
 ```
 

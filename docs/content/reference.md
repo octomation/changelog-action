@@ -6,7 +6,7 @@ description: The reference of changelog-action — every input and output of act
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/changelog-action@v0.2.0
+- uses: octomation/changelog-action@v0.2.1
   with:
     token: ${{ steps.changelog.outputs.token }}
     catalog-repository: <owner>/<changelog repository>
@@ -55,7 +55,7 @@ Before the release exists, and before the tag is locked by it, a project checks 
   with: { persist-credentials: false }
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.2.0
+  uses: octomation/changelog-action@v0.2.1
   with:
     command: check
     source-tag: ${{ inputs.tag || github.ref_name }}
@@ -78,7 +78,7 @@ In the job `links` of `cd.hub.yml`, from a checkout of the tag, `link` gives the
 ```yaml
 - name: Link changelog
   continue-on-error: true
-  uses: octomation/changelog-action@v0.2.0
+  uses: octomation/changelog-action@v0.2.1
   with:
     command: link
     tag: ${{ needs.tag.outputs.tag }}
@@ -116,7 +116,7 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Publisher: octomation/changelog-action@v0.2.0
+Publisher: octomation/changelog-action@v0.2.1
 ```
 
 One commit on `main` of the changelog repository, signed by GitHub, with `changelog/<date>-<project>-<tag>/index.json` and, when there is a picture, `thumb.png`.
@@ -154,7 +154,7 @@ npx changelog-action check [--root DIR] [--gate required]
 A publisher writes the region of the changelog into its `cd.hub.yml` with the package; see [the link for the hubs](/hubs/).
 
 ```sh
-npx github:octomation/changelog-action#v0.2.0 connect [--root DIR] [--notes-url URL] [--note PATH] [--pin SHA]
+npx github:octomation/changelog-action#v0.2.1 connect [--root DIR] [--notes-url URL] [--note PATH] [--pin SHA]
 ```
 
 | Flag | What it is |

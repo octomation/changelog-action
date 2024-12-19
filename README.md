@@ -46,7 +46,7 @@ jobs:
           owner: <owner of the changelog repository>
           repositories: <its name>
       - name: Announce the release
-        uses: octomation/changelog-action@v0.2.0
+        uses: octomation/changelog-action@v0.2.1
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: <owner>/<changelog repository>
@@ -88,7 +88,7 @@ Outputs:
 ```yaml
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.2.0
+  uses: octomation/changelog-action@v0.2.1
   with:
     command: check
     source-tag: ${{ inputs.tag || github.ref_name }}
@@ -118,7 +118,7 @@ The hubs of OctoLab (the Homebrew tap, install, skills, vanity) show the note of
       # hub:link:changelog v1
       - name: Link changelog
         continue-on-error: true
-        uses: octomation/changelog-action@v0.2.0
+        uses: octomation/changelog-action@v0.2.1
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
@@ -127,7 +127,7 @@ The hubs of OctoLab (the Homebrew tap, install, skills, vanity) show the note of
       # /hub:link:changelog
 ```
 
-`npx github:octomation/changelog-action#v0.2.0 connect --notes-url https://<project site>/changelog/{tag}/` writes this region between `# hub:links begin` and `# hub:links end`, after the region of `brew` if there is one, else right after the begin marker. It takes `notes-url` and `note` from the region or from the announcement step of the release workflow when they are not given. The step pins the action by the commit of the tag of its own version, read with `git ls-remote` (an annotated tag peeled to its commit), as `@<sha> # vX.Y.Z`; `--pin <sha>` names the commit instead. Without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and prints a note; the next run with the network pins the commit. A second run changes nothing. A changed region is replaced whole, a newer one is left. Without `cd.hub.yml` it writes the file from the skeleton the hub actions' skills share, with this region only; the job `hub` of the release workflow that calls it comes with the skill of the first hub. The changelog publishes nothing through `cd.hub.yml`: the announcement stays in the release workflow.
+`npx github:octomation/changelog-action#v0.2.1 connect --notes-url https://<project site>/changelog/{tag}/` writes this region between `# hub:links begin` and `# hub:links end`, after the region of `brew` if there is one, else right after the begin marker. It takes `notes-url` and `note` from the region or from the announcement step of the release workflow when they are not given. The step pins the action by the commit of the tag of its own version, read with `git ls-remote` (an annotated tag peeled to its commit), as `@<sha> # vX.Y.Z`; `--pin <sha>` names the commit instead. Without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and prints a note; the next run with the network pins the commit. A second run changes nothing. A changed region is replaced whole, a newer one is left. Without `cd.hub.yml` it writes the file from the skeleton the hub actions' skills share, with this region only; the job `hub` of the release workflow that calls it comes with the skill of the first hub. The changelog publishes nothing through `cd.hub.yml`: the announcement stays in the release workflow.
 
 The link is one JSON object, `#Link` of the schema, the same `url` and `slogan` the record of the release has:
 
@@ -168,7 +168,7 @@ A sample record, byte for byte as the action writes it:
     "notes": "https://reminders.octolab.org/changelog/v0.1.1/"
   },
   "thumb": "thumb.png",
-  "publisher": "octomation/changelog-action@v0.2.0"
+  "publisher": "octomation/changelog-action@v0.2.1"
 }
 ```
 

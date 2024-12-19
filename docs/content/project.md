@@ -17,15 +17,15 @@ The note lives at `docs/content/changelog/vX.Y.Z.md`, or at the path given by th
 - **`description`** is one line of at most 400 characters; runs of whitespace collapse to one space. Without it, the record's `description` is `null`.
 - **The body** is not announced: the record links to the GitHub release, and to the note itself through `notes-url` when the project's site shows it.
 
-The note of changelog-action v0.2.0 is an example:
+The note of changelog-action v0.2.1 is an example:
 
 ```md
 ---
-title: v0.2.0 — The hubs show the note of the release.
-description: Command link gives the hubs of OctoLab the note of a release on the project's site and its slogan, the schema describes that link, and changelog-action connect writes its step into the publisher's cd.hub.yml.
+title: v0.2.1 — Pinned by commit, like the hub actions.
+description: changelog-action connect pins the step by the commit of its own release and writes the current skeleton of cd.hub.yml; check and link set the decision output; the repository's own workflows pin every action by commit.
 ---
 
-# v0.2.0 — The hubs show the note of the release.
+# v0.2.1 — Pinned by commit, like the hub actions.
 ```
 
 Check the note and the picture before the release exists with the action's own [`command: check`](/reference/#command-check) in the release workflow: it builds the record the release would get and checks it as the announcement will, so that the announcement is never refused after the release is out. A project's own release check can also refuse a slogan over 48 characters before the tag.

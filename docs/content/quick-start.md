@@ -5,7 +5,7 @@ description: Announce a project's stable releases with changelog-action — the 
 
 # Get started
 
-A project announces its releases with one job of its release workflow, after the release. The job calls the action, and the action writes one record of the release, `changelog/<date>-<project>-<tag>/index.json` with the project's picture next to it, into a changelog repository that the caller names. The changelog repository builds its feed from the records.
+A project announces its releases with one job of its release workflow, after the release. The job calls the action, and the action writes one announcement of the release, `history/<project>/<day>-<tag>.json` with the project's picture next to it, into a changelog repository that the caller names: a showcase of the Hugs family, with `hugs.json` of type `changelog`. Hugs builds its feed from the announcements.
 
 This page sets a project up. [What a project provides](/project/) has every rule of the note, the picture and the card; [the changelog repository](/changelog-repository/) is the other side.
 
@@ -24,7 +24,7 @@ description: Track active deadlines in a local Markdown vault.
 What changes for the users.
 ```
 
-The slogan is at most 48 characters; the record keeps it without the closing period. Front matter is optional: the action reads only `title`, which must equal the heading, and `description`, one line of at most 400 characters. The body is not announced: the record links to the GitHub release, and to the note on the project's site when `notes-url` is set.
+The slogan is at most 48 characters; the announcement keeps it without the closing period. Front matter is optional: the action reads only `title`, which must equal the heading, and `description`, one line of at most 400 characters. The body is not announced: the announcement links to the GitHub release, and to the note on the project's site when `notes-url` is set.
 
 ## 2. The picture
 
@@ -80,7 +80,7 @@ jobs:
           owner: <owner of the changelog repository>
           repositories: <its name>
       - name: Announce the release
-        uses: octomation/changelog-action@v0.2.1
+        uses: octomation/changelog-action@v0.2.2
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: <owner>/<changelog repository>
@@ -94,8 +94,8 @@ To announce a tag later, for example one released before the job existed, dispat
 
 ## 6. The first release
 
-Tag and release as usual: an annotated tag, signed and verified by GitHub, and a published, stable GitHub release. The changelog job then writes the record in one commit to `main` of the changelog repository, and the step summary shows the decision and the path of the record.
+Tag and release as usual: an annotated tag, signed and verified by GitHub, and a published, stable GitHub release. The changelog job then writes the announcement in one commit to `main` of the changelog repository, and the step summary shows the decision and the path of the announcement.
 
-To see the record without writing it, run the job once with `dry-run: true`: the action builds, checks and logs the record, and writes nothing.
+To see the announcement without writing it, run the job once with `dry-run: true`: the action builds, checks and logs it, and writes nothing.
 
 A prerelease is skipped by the action itself, so the job needs no condition of its own for it.

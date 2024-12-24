@@ -7,6 +7,19 @@ description: Every refusal, warning and notice of changelog-action, quoted, with
 
 A refusal is one `::error::` line, and the step exits 1; a usage error exits 2. Nothing is written to the changelog repository before the last check has passed, so after a fix, rerun the failed job: `gh run rerun <run-id> --failed`. The messages below use a project `tool` of `acme/tool`, a tag `v1.2.3` and a changelog repository `acme/changelog`.
 
+## The showcase
+
+Before the gate, `publish` reads `hugs.json` of the changelog repository at the head of `main`, on every attempt:
+
+| Message | Fix |
+|:--|:--|
+| `acme/changelog has no hugs.json: it is not a showcase of the Hugs contract; its owner adds hugs.json of type changelog first` | The owner adds `hugs.json` (see [the changelog repository](/changelog-repository/#hugsjson)), or `catalog-repository` names the wrong repository. |
+| `acme/changelog is a showcase of type brew, not changelog; set catalog-repository to a changelog repository` | `catalog-repository` names a showcase of another type; a value outside the five types reads `of no known type`. |
+| `acme/changelog accepts contract 0, older than contract 1 this action writes; the changelog repository moves to a version of Hugs that reads contract 1 first` | The owner moves the repository to a version of Hugs that reads the contract, then raises `schema`. |
+| `acme/changelog: the schema of hugs.json is not a contract number; the owner has to look at it` | `schema` in `hugs.json` must be a whole number, the newest contract the repository accepts. |
+| `acme/changelog: hugs.json is not JSON; the owner has to look at it` | The owner fixes the file; `is not a file` when it is a directory. |
+| `acme/changelog: hugs.json could not be read (500); run the job again` | Rerun the job. |
+
 ## The gate
 
 ### The changelog repository does not admit the project
@@ -91,14 +104,14 @@ The gate never publishes unchecked. A 401 or 403: the App lacks Variables: read,
 
 The note is read at the commit of the tag, so check it before you tag: a project's own release check can refuse a slogan over 48 characters.
 
-## The schema
+## The contract
 
 ```text
-the record does not pass schema/changelog.cue:
+the announcement does not pass #ChangelogVersion of schema/hugs/:
 <the errors of cue vet>
 ```
 
-The record broke a rule that the checks above do not cover; the errors of `cue vet` name the field.
+The announcement broke a rule that the checks above do not cover; the errors of `cue vet` name the field.
 
 ```text
 cue v0.18.0 has no pinned build for <platform>/<arch>; run the job on Linux or macOS
@@ -117,16 +130,16 @@ Rerun the job; if the sum keeps differing, the release archive of cue changed, a
 
 | Message | Fix |
 |:--|:--|
-| `acme/changelog already announces tool v1.2.3 in changelog/<dir>, from another release; the record is frozen, the owner edits it by hand` | The record names another commit or repository. Only the owner of the changelog repository edits it. |
-| `acme/changelog holds 2 records of tool v1.2.3; the owner has to look at it` | The owner keeps one. |
-| `acme/changelog: changelog/<dir> has no readable index.json; the owner has to look at it` | The owner fixes or removes the directory. |
-| `acme/changelog holds records of tool from another repository, not acme/tool; a name in a changelog belongs to one repository for good: set the project input to another name` | A record of any type, a hand-written one too, gives the name to another repository id. Set the `project` input to another name. |
-| `acme/changelog: the records of the name tool could not be read (403); run the job again` | A record that may hold the name could not be read, by a rate limit or a failure of the API; the message names no other record. Rerun the job. |
-| `the record does not pass the check of a changelog repository: <problems>` | The record breaks a rule of [`changelog-action check`](/changelog-repository/#the-check); the problems name it. |
+| `acme/changelog already announces tool v1.2.3 in history/tool/<day>-v1.2.3.json, from another release; the announcement is frozen, the owner edits it by hand` | The announcement names another commit or repository. Only the owner of the changelog repository edits it. |
+| `acme/changelog holds 2 announcements of tool v1.2.3; the owner has to look at it` | The owner keeps one. |
+| `acme/changelog: history/tool/<day>-v1.2.3.json is not a readable announcement; the owner has to look at it` | The owner fixes or removes the file. |
+| `acme/changelog holds announcements of tool from another repository, not acme/tool; a name in a changelog belongs to one repository for good: set the project input to another name` | An announcement of any kind, a hand-written one too, gives the name to another repository id. Set the `project` input to another name. |
+| `acme/changelog: the announcements of the name tool could not be read (403); run the job again` | An announcement under `history/tool/` could not be read, by a rate limit or a failure of the API. Rerun the job. |
+| `the announcement does not pass the check of a changelog repository: <problems>` | The announcement breaks a rule of [`changelog-action check`](/changelog-repository/#the-check); the problems name it. |
 | `acme/changelog: no main branch, or the token can't read it` | Create `main`, or fix the token. |
 | `acme/changelog: commit <sha> not found` | GitHub did not return the head of `main`; rerun the job. |
-| `acme/changelog: changelog is not a directory; the owner has to look at it` | The owner fixes `changelog`. |
-| `acme/changelog: changelog/ is too large to list; the owner has to look at it` | The GitHub API truncated the listing of `changelog/`. |
+| `acme/changelog: history is not a directory; the owner has to look at it` | The owner fixes `history`; the same for `history/tool`. |
+| `acme/changelog: history/ is too large to list; the owner has to look at it` | The GitHub API truncated the listing of `history/` or `history/tool/`. |
 | `main of acme/changelog kept moving; 5 attempts failed, run it again` | Rerun the job. |
 
 An API failure of the changelog repository carries the method, the path and the status only, never a response body.
@@ -136,7 +149,7 @@ An API failure of the changelog repository carries the method, the path and the 
 | Message | Fix |
 |:--|:--|
 | `the action needs the input(s): token, catalog-repository` | Pass the inputs. |
-| `command must be publish or check, not announce` | Use `publish` or `check`. |
+| `command must be publish or check or link, not announce` | Use `publish` or `check`. |
 | `the caller repository acme is not owner/name` | `GITHUB_REPOSITORY` is not `owner/name`; run the action in a GitHub Actions workflow. |
 | `dry-run must be true or false, not yes` | Use `true` or `false`. |
 | `catalog-repository acme-changelog is not owner/name` | Write `owner/name`. |
@@ -144,6 +157,11 @@ An API failure of the changelog repository carries the method, the path and the 
 | `tag main: release tags look like vX.Y.Z` | On a dispatch from `main`, pass the tag as the input `tag`. |
 | `kind tool is not one of cli, app, action, service, library, research, catalog, template, site` | Use one of the kinds. |
 | `notes-url http://example.com/v1.2.3/ is not a plain https URL with a host` | Use https, a host name and the plain characters: no quotes, angle brackets, backslashes, spaces or user info. |
+| `links is not JSON: give the JSON array that the jobs link of cd.hub.yml collect` | Pass the array, or nothing. |
+| `links must be a JSON array of links, one for each channel of the release` | Pass an array; `links[0] is not a JSON object` names an item that is not an object. |
+| `links holds two links of type brew to acme/homebrew-tap; one channel of a type goes into one showcase` | Keep one link for each type and showcase. |
+| `links does not pass #Neighbors of schema/hugs/: <the errors of cue vet>` | A link of no form the contract knows, or with an address or a command in it; the errors name the field. |
+| `catalog-repository https://changelog.example.org is not owner/name; link names the changelog repository the channel publishes into` | `link` needs `catalog-repository` as `owner/name`. |
 
 ## command: check
 
@@ -155,9 +173,9 @@ An API failure of the changelog repository carries the method, the path and the 
 | `docs/public/thumb.png: no picture; set the thumb input to where the project keeps it, or to empty for none` | Commit the picture, or set `thumb` to empty. |
 | `docs/public/thumb.png: 1200x600 is not 2400x1260 or 1200x630` | Render the picture at 2400×1260. |
 | `tag main: check takes a stable release tag, vX.Y.Z` | Pass the tag. |
-| `the record of v1.2.3 would not pass schema/changelog.cue: <the errors of cue vet>` | The errors name the field. |
+| `the record of v1.2.3 would not pass #ChangelogVersion of schema/hugs/: <the errors of cue vet>` | The errors name the field. |
 
-The rules of the note and the usage errors are those of a publication, above. A card that the schema would refuse is a warning here too, as in a publication.
+The rules of the note and the usage errors are those of a publication, above. A card that the contract would refuse is a warning here too, as in a publication.
 
 ## command: link
 
@@ -165,16 +183,15 @@ The rules of the note and the usage errors are those of a publication, above. A 
 
 | Message | What to do |
 |:--|:--|
-| `changelog link: none, no notes-url: the project shows no release notes of its own` | Pass `notes-url` in the region; `changelog-action connect --notes-url …` writes it. |
-| `changelog link: none, v1.2.3-rc.1 is not a stable release tag, vX.Y.Z` | A prerelease or a branch: the hubs get no link for it. |
-| `changelog link: none, acme/tool is not public` | A private or internal repository gives the hubs nothing. |
+| `changelog link: none, v1.2.3-rc.1 is not a stable release tag, vX.Y.Z` | A prerelease or a branch: the neighbours get no link for it. |
+| `changelog link: none, acme/tool is not public` | A private or internal repository gives the neighbours nothing. |
 | `changelog link: none, acme/tool has no published release v1.2.3` | `link` runs after the release; a draft or a prerelease on GitHub gives no link either. |
 | `changelog link: none, docs/content/changelog/v1.2.3.md: no release note for v1.2.3` | Write the note before the tag, or point `note` at it. |
-| `docs/content/changelog/v1.2.3.md: the slogan "." … the link goes without it` | A warning: the link keeps the note without the slogan. Give the heading a slogan. |
+| `docs/content/changelog/v1.2.3.md: the slogan "." … the link goes without it` | A warning: the link has `slogan: null`. Give the heading a slogan. |
 
-A note that breaks [the rules](/project/#the-release-note), a `notes-url` of another form or a repository the `github-token` cannot read fail the step with the same messages as `check`; `continue-on-error` keeps the publications going without the link.
+Without `notes-url` the link still comes, with `notes: null`. A note that breaks [the rules](/project/#the-release-note), a `notes-url` of another form, a missing or malformed `catalog-repository` or `project`, or a repository the `github-token` cannot read fail the step with the same messages as `check`; `continue-on-error` keeps the publications going without the link.
 
-`changelog-action connect` refuses to change a `cd.hub.yml` whose markers `# hub:links begin` and `# hub:links end` are not one pair, whose region is not closed or is there twice, or when it finds no `notes-url`. It names the problem and changes nothing.
+`changelog-action connect` refuses to change a `cd.hub.yml` whose markers `# hub:links begin` and `# hub:links end` are not one pair, whose region is not closed or is there twice, or when it has no changelog repository: `--catalog-repository` names it, or the region keeps it. It names the problem and changes nothing.
 
 ## Warnings and notices
 
@@ -189,7 +206,8 @@ These don't fail the job.
 | `acme/tool: the description on GitHub does not start with an emoji; the card goes without one` | Write the description as `<emoji> <what it is>`. |
 | `acme/tool: the description on GitHub holds a control character; the card goes without it` | Rewrite the description in plain text. |
 | `acme/tool: the website "<url>" is not a plain https URL with a host; the card goes without one` | Set the website of the repository to such a URL; the name then leads to the website again. |
-| `changelog/<dir>/index.json differs from this run's record; it stays as it is` | Someone edited the record by hand; nothing was written. |
-| `acme/changelog already announces tool v1.2.3` | The record is there; nothing was written. |
+| `history/tool/<day>-v1.2.3.json differs from this run's announcement; it stays as it is` | Someone edited the announcement by hand; nothing was written. |
+| `acme/changelog already announces tool v1.2.3` | The announcement is there; nothing was written. |
+| `links: the link of type changelog to acme/changelog is the changelog repository itself; the announcement goes without it` | The links of the release name this changelog repository; the announcement keeps the others. |
 | `v1.2.3-rc.1 is a prerelease: only stable releases are announced` | A prerelease tag; nothing was read or written. |
 | `acme/tool v1.2.3 is a prerelease on GitHub: only stable releases are announced` | The GitHub release is marked as a prerelease. |

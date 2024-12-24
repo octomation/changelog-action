@@ -1,7 +1,7 @@
 'use client'
 
 // The illustrations of the landing page (content/index.mdx). They show a
-// sample run of tact-app/reminders v0.1.1, the record of README.md: the
+// sample run of tact-app/reminders v0.1.1, the announcement of README.md: the
 // commit hashes are made up; the checks, the decisions, the messages, the
 // commit and the record are the action's own (scripts/publish.mjs,
 // scripts/gate.mjs, scripts/note.mjs and scripts/record.mjs). The changelog
@@ -33,13 +33,15 @@ const CHECKS = [
   ['v0.1.1', 'a stable tag, annotated, signed and verified'],
   ['release', 'published on GitHub, not a draft or a prerelease'],
   ['v0.1.1.md', 'the slogan from the heading, the description'],
-  ['thumb.png', 'a PNG of 2400×1260, at most 2 MiB'],
+  ['thumb.png', 'the picture: a PNG of 2400×1260, at most 2 MiB'],
   ['📅', 'the card from the description on GitHub'],
+  ['#ChangelogVersion', 'cue vet of the announcement'],
+  ['hugs.json', 'acme/changelog takes contract 1'],
   ['PUB_CHANGELOG', 'acme/changelog admits reminders'],
-  ['#Release', 'cue vet of the record'],
 ]
 
-const DIR = 'changelog/2026-12-03-reminders-v0.1.1'
+const DIR = 'history/reminders'
+const STEM = '2026-12-03-v0.1.1'
 
 // Every element of the stage enters at its own beat (--d), in CSS: the page
 // works without script, and reduced motion shows the finished run at once.
@@ -63,7 +65,7 @@ export function ReleaseStage() {
           <div className="cl-job cl-beat" style={{ '--d': 2 }}>
             <span className="cl-job-dot" aria-hidden="true" />
             <span><b>changelog</b> · Announcing the release</span>
-            <small>uses: octomation/changelog-action@v0.2.1</small>
+            <small>uses: octomation/changelog-action@v0.2.2</small>
           </div>
         </section>
 
@@ -88,15 +90,15 @@ export function ReleaseStage() {
           </div>
           <div className="cl-diff cl-beat" style={{ '--d': 7.8 }}>
             <p className="cl-diff-file">{DIR}/</p>
-            <p className="is-add">+ index.json</p>
-            <p className="is-add">+ thumb.png</p>
+            <p className="is-add">+ {STEM}.json</p>
+            <p className="is-add">+ {STEM}.png</p>
           </div>
           <p className="cl-tag cl-beat" style={{ '--d': 8.4 }}><span aria-hidden="true">→</span> the feed of the changelog repository</p>
         </section>
       </div>
 
       <div className="cl-goget">
-        <p className="cl-beat" key={`up-${run}`} style={{ '--d': 9.2 }}><b>Publisher:</b> octomation/changelog-action@v0.2.1</p>
+        <p className="cl-beat" key={`up-${run}`} style={{ '--d': 9.2 }}><b>Written-by:</b> octomation/changelog-action@v0.2.2</p>
         <p className="cl-beat cl-term-out" key={`done-${run}`} style={{ '--d': 9.8 }}>decision=publish changed=true</p>
         <button type="button" className="cl-replay" onClick={() => setRun(run + 1)}>Run it again <span aria-hidden="true">↻</span></button>
       </div>
@@ -122,7 +124,7 @@ export function JobFigure() {
         {'  '}{k('steps')}:{'\n'}
         {'    '}- {k('id')}: changelog {c('# the App, for the changelog repository')}{'\n'}
         {'      '}{k('uses')}: {s('actions/create-github-app-token@v3.4.0')}{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/changelog-action@v0.2.1')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/changelog-action@v0.2.2')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
         <span className="hl">{'        '}{k('token')}: {'${{ steps.changelog.outputs.token }}'}</span>{'\n'}
         <span className="hl">{'        '}{k('catalog-repository')}: acme/changelog</span>{'\n'}
@@ -153,35 +155,35 @@ export function GateFigure() {
 
 /* ——— The decision: what the changelog repository holds ——— */
 
-const PATH = `${DIR}/index.json`
+const PATH = `${DIR}/${STEM}.json`
 
 const CASES = [
   {
-    id: 'new', label: 'No record yet', state: 'changelog/ holds no record of reminders v0.1.1, on any day.',
+    id: 'new', label: 'No announcement yet', state: `${DIR}/ holds no announcement of v0.1.1, on any day.`,
     decision: 'publish', changed: true, tone: 'ok', path: PATH,
     logs: [['log', `published ${PATH} in 3f9c2e1a8b7d6c5e4f3a2b1c0d9e8f7a6b5c4d3e`]],
-    result: 'One commit on main with index.json and thumb.png, signed by GitHub.',
+    result: `One commit on main with ${STEM}.json and ${STEM}.png, signed by GitHub.`,
   },
   {
-    id: 'same', label: 'The same record', state: `${DIR}/ holds the record this run builds, byte for byte.`,
+    id: 'same', label: 'The same announcement', state: `${PATH} is the announcement this run builds, byte for byte.`,
     decision: 'unchanged', changed: false, tone: 'ok', path: PATH,
     logs: [['note', '::notice::acme/changelog already announces reminders v0.1.1']],
     result: 'Nothing to write: a rerun of a finished job is safe, and commit is the head of main.',
   },
   {
-    id: 'edited', label: 'Edited by hand', state: `The owner edited the description in ${DIR}/index.json.`,
+    id: 'edited', label: 'Edited by hand', state: `The owner edited the description in ${PATH}.`,
     decision: 'unchanged', changed: false, tone: 'note', path: PATH,
     logs: [
-      ['warn', `::warning::${PATH} differs from this run's record; it stays as it is`],
+      ['warn', `::warning::${PATH} differs from this run's announcement; it stays as it is`],
       ['note', '::notice::acme/changelog already announces reminders v0.1.1'],
     ],
     result: 'The edit stays. The run warns and ends green.',
   },
   {
-    id: 'frozen', label: 'Another commit', state: `${DIR}/index.json names another sha for v0.1.1.`,
+    id: 'frozen', label: 'Another commit', state: `${PATH} names another sha for v0.1.1.`,
     decision: 'failure', tone: 'fail',
-    logs: [['fail', `::error::acme/changelog already announces reminders v0.1.1 in ${DIR}, from another release; the record is frozen, the owner edits it by hand`]],
-    result: 'The job fails: a record of the tag from another commit or repository is frozen.',
+    logs: [['fail', `::error::acme/changelog already announces reminders v0.1.1 in ${PATH}, from another release; the announcement is frozen, the owner edits it by hand`]],
+    result: 'The job fails: an announcement of the tag from another commit or repository is frozen.',
   },
   {
     id: 'pre', label: 'A prerelease', state: 'The tag is v0.2.0-rc.1.', tag: 'v0.2.0-rc.1',
@@ -226,25 +228,26 @@ export function DecisionDemo() {
   )
 }
 
-/* ——— The record: one directory, two files ——— */
+/* ——— The announcement: one file, its picture next to it ——— */
 
 export function RecordFigure() {
   return (
-    <figure className="cl-tile" aria-label="The record a publication writes">
+    <figure className="cl-tile" aria-label="The announcement a publication writes">
       <pre className="cl-yaml" tabIndex={0}>
-        {c(`// ${DIR}/index.json, thumb.png next to it`)}{'\n'}
+        {c(`// ${PATH}, ${STEM}.png next to it`)}{'\n'}
         {'{'}{'\n'}
-        {'  '}{k('"schema"')}: 1, {k('"type"')}: {s('"release"')},{'\n'}
+        {'  '}{k('"schema"')}: 1, {k('"type"')}: {s('"changelog"')}, {k('"kind"')}: {s('"release"')},{'\n'}
         {'  '}{k('"project"')}: {'{'} {k('"name"')}: {s('"reminders"')}, {k('"emoji"')}: {s('"\\ud83d\\udcc5"')}, … {'}'},{'\n'}
         {'  '}{k('"repository"')}: {s('"tact-app/reminders"')},{'\n'}
         {'  '}{k('"repository_id"')}: 1477481831,{'\n'}
-        {'  '}{k('"tag"')}: {s('"v0.1.1"')}, {k('"sha"')}: {s('"…"')},{'\n'}
+        {'  '}{k('"tag"')}: {s('"v0.1.1"')}, {k('"sha"')}: {s('"…"')}, {k('"milestone"')}: null,{'\n'}
         {'  '}{k('"published_at"')}: {s('"2026-12-03T09:12:44Z"')},{'\n'}
         <span className="hl">{'  '}{k('"slogan"')}: {s('"Deadline windows for you and your agents"')},</span>{'\n'}
         <span className="hl">{'  '}{k('"description"')}: {s('"Track active deadlines in a local Markdown vault."')},</span>{'\n'}
         {'  '}{k('"links"')}: {'{'} {k('"release"')}: {s('"https://github.com/…/v0.1.1"')}, … {'}'},{'\n'}
-        {'  '}{k('"thumb"')}: {s('"thumb.png"')},{'\n'}
-        {'  '}{k('"publisher"')}: {s('"octomation/changelog-action@v0.2.1"')}{'\n'}
+        {'  '}{k('"thumb"')}: {s('"2026-12-03-v0.1.1.png"')},{'\n'}
+        {'  '}{k('"written_by"')}: {s('"octomation/changelog-action@v0.2.2"')},{'\n'}
+        {'  '}{k('"neighbors"')}: []{'\n'}
         {'}'}
       </pre>
     </figure>

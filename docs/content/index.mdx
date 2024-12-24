@@ -1,6 +1,6 @@
 ---
 title: Releases announce themselves.
-description: changelog-action publishes the announcement of a stable release. After the release, one job of the project’s release workflow writes one record, changelog/<date>-<project>-<tag>/index.json with the project’s picture next to it, into the changelog repository the caller names, checked against one schema and committed in one commit signed by GitHub. Documentation for changelog-action v0.2.1.
+description: changelog-action publishes the announcement of a stable release. After the release, one job of the project’s release workflow writes one announcement, history/<project>/<day>-<tag>.json with the project’s picture next to it, into the changelog repository the caller names, checked against the contract of Hugs and committed in one commit signed by GitHub. Documentation for changelog-action v0.2.2.
 ---
 
 import Link from 'next/link'
@@ -9,11 +9,11 @@ import { Reveal } from '../components/reveal'
 
 <div className="cl-home">
   <section className="cl-hero">
-    <Link className="release-pill" href="/changelog/v0.2.1/">Latest release · v0.2.1 <span aria-hidden="true">↗</span></Link>
+    <Link className="release-pill" href="/changelog/v0.2.2/">Latest release · v0.2.2 <span aria-hidden="true">↗</span></Link>
     <h1>Releases <em>announce themselves.</em></h1>
-    <p className="cl-lead">changelog-action is the GitHub Action that publishes the announcement of a release. After a stable release, one job of the project’s release workflow writes one record of it into the changelog repository the caller names, and that repository builds its feed from the records. Nobody writes the announcement by hand.</p>
+    <p className="cl-lead">changelog-action is the GitHub Action that publishes the announcement of a release. After a stable release, one job of the project’s release workflow writes one announcement of it into the changelog repository the caller names, and Hugs builds its feed from the announcements. Nobody writes the announcement by hand.</p>
     <div className="cl-hero-actions">
-      <Command label="the action" prompt="">{'uses: octomation/changelog-action@v0.2.1'}</Command>
+      <Command label="the action" prompt="">{'uses: octomation/changelog-action@v0.2.2'}</Command>
       <Link className="button-text" href="/quick-start/">Get started <span aria-hidden="true">→</span></Link>
     </div>
     <p className="hero-note">A node24 action · no checkout, no clone · one record per stable release · open source, MIT</p>
@@ -27,7 +27,7 @@ import { Reveal } from '../components/reveal'
     </Reveal>
     <div className="cl-principles-grid">
       <div><p className="eyebrow">FIG 0.1</p><h3>Built from the project at the tag</h3><p>The slogan from the heading of the release note, its description, the picture <code>docs/public/thumb.png</code>, the card from the description of the repository on GitHub.</p></div>
-      <div><p className="eyebrow">FIG 0.2</p><h3>One schema</h3><p>The action owns <code>schema/changelog.cue</code> and checks every record against it with cue before it writes; a changelog repository follows the same schema.</p></div>
+      <div><p className="eyebrow">FIG 0.2</p><h3>One contract</h3><p>The action checks every announcement against <code>#ChangelogVersion</code> of the contract of Hugs with cue before it writes; a changelog repository follows the same contract. Facts only: no addresses, no commands.</p></div>
       <div><p className="eyebrow">FIG 0.3</p><h3>Admitted by the changelog repository</h3><p>An organization variable, <code>PUB_CHANGELOG</code>, maps project names to repository ids. A refusal prints the command that admits the project.</p></div>
     </div>
   </section>
@@ -41,7 +41,7 @@ import { Reveal } from '../components/reveal'
     <div className="cl-safe-grid">
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12l-8 8-8-8V4h8z" /><circle cx="8.5" cy="8.5" r="1.5" /></svg><b>release</b><span>The tag is annotated, signed and verified by GitHub; the release is published and stable. A prerelease is skipped.</span></div>
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg><b>gate</b><span><code>PUB_CHANGELOG</code> maps the project’s name to the id of the repository that runs the release.</span></div>
-      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M7 4h7l4 4v12H7z" /><path d="M14 4v4h4M10 13h5M10 16h5" /></svg><b>record</b><span><code>index.json</code> in canonical form, checked with <code>cue vet</code> against <code>#Release</code>.</span></div>
+      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M7 4h7l4 4v12H7z" /><path d="M14 4v4h4M10 13h5M10 16h5" /></svg><b>record</b><span>The announcement in canonical form, checked with <code>cue vet</code> against <code>#ChangelogVersion</code>; the changelog repository’s <code>hugs.json</code> accepts it.</span></div>
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3.5" /><path d="M3 12h5.5M15.5 12H21" /></svg><b>commit</b><span>One commit on <code>main</code> of the changelog repository, signed by GitHub, with the picture next to the record.</span></div>
     </div>
   </section>
@@ -71,10 +71,10 @@ import { Reveal } from '../components/reveal'
   <section className="cl-feature">
     <Reveal className="cl-feature-copy">
       <p className="eyebrow">04 / THE RECORD</p>
-      <h2>One directory per release.</h2>
-      <p>The record lives in <code>changelog/&lt;date&gt;-&lt;project&gt;-&lt;tag&gt;/</code>, where the date is the UTC day of the release, with <code>thumb.png</code> next to <code>index.json</code>. Its bytes are canonical: two runs of one release write the same bytes.</p>
+      <h2>One file per release.</h2>
+      <p>The announcement is <code>history/&lt;project&gt;/&lt;day&gt;-&lt;tag&gt;.json</code>, where the day is the UTC day of the release, with its picture <code>&lt;day&gt;-&lt;tag&gt;.png</code> next to it. Its bytes are canonical: two runs of one release write the same bytes.</p>
       <p>Anything absent is <code>null</code>; a picture that fails the check is left out with a warning.</p>
-      <Link className="cl-more" href="/record/">The record and the schema <span aria-hidden="true">→</span></Link>
+      <Link className="cl-more" href="/record/">The announcement and the contract <span aria-hidden="true">→</span></Link>
     </Reveal>
     <RecordFigure />
   </section>
@@ -83,14 +83,14 @@ import { Reveal } from '../components/reveal'
     <Reveal className="cl-feature-copy">
       <p className="eyebrow">05 / THE DECISION</p>
       <h2>Run it twice. Nothing breaks.</h2>
-      <p>Before it writes, the action looks for a record of the project and the tag under <code>changelog/</code>, on any day. A rerun of the same release changes nothing; a record of the tag from another commit is frozen.</p>
+      <p>Before it writes, the action looks for an announcement of the tag under <code>history/&lt;project&gt;/</code>, on any day. A rerun of the same release changes nothing; an announcement of the tag from another commit is frozen.</p>
       <p>Pick what the changelog repository holds and see what a run of <code>v0.1.1</code> does with it.</p>
       <Link className="cl-more" href="/publish/#6-the-decision">Every decision <span aria-hidden="true">→</span></Link>
     </Reveal>
     <div className="cl-tile"><DecisionDemo /></div>
   </section>
 
-  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.1 — Pinned by commit, like the hub actions.</h2><p>changelog-action connect pins the step by the commit of its own release and writes the current skeleton of cd.hub.yml; check and link set the decision output; the repository's own workflows pin every action by commit.</p></div><Link className="button-primary" href="/changelog/v0.2.1/">Read the release <span aria-hidden="true">→</span></Link></section>
+  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.2 — Announcements in the contract of Hugs.</h2><p>An announcement is history/&lt;project&gt;/&lt;day&gt;-&lt;key&gt;.json of the Hugs contract number 1, with the links of the other channels of the release as neighbors; publish writes only into a changelog repository whose hugs.json accepts it, and command link gives the facts of the changelog channel.</p></div><Link className="button-primary" href="/changelog/v0.2.2/">Read the release <span aria-hidden="true">→</span></Link></section>
 
   <section className="cl-install">
     <div>
@@ -99,12 +99,12 @@ import { Reveal } from '../components/reveal'
       <p>Write the release note with its slogan, render the picture, ask the owner to admit the project, and add the changelog job after the release.</p>
     </div>
     <div className="install">
-      <Command label="the action" prompt="">{'uses: octomation/changelog-action@v0.2.1'}</Command>
+      <Command label="the action" prompt="">{'uses: octomation/changelog-action@v0.2.2'}</Command>
       <Command label="the heading of the release note" prompt="">{'# vX.Y.Z — Slogan.'}</Command>
       <Command label="rerun the failed job">{'gh run rerun <run-id> --failed'}</Command>
     </div>
     <p className="cl-install-note">The <Link href="/quick-start/">quick start</Link> walks through the note, the picture, the admission and the job.</p>
   </section>
 
-  <p className="scope-note">changelog-action announces stable releases of a repository on GitHub into a changelog repository the caller names: one <code>release</code> record per tag, never a <code>milestone</code> or a <code>revival</code>, which a changelog repository writes by hand. It writes nothing in your repository. <Link href="/project/">What a project provides</Link> and <Link href="/publish/">what the action does</Link> say exactly what it accepts and refuses.</p>
+  <p className="scope-note">changelog-action announces stable releases of a repository on GitHub into a changelog repository the caller names: one <code>release</code> announcement per tag, never a <code>milestone</code> or a <code>revival</code>, which a changelog repository writes by hand. It writes nothing in your repository. <Link href="/project/">What a project provides</Link> and <Link href="/publish/">what the action does</Link> say exactly what it accepts and refuses.</p>
 </div>

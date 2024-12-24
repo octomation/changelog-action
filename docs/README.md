@@ -1,6 +1,6 @@
 # changelog-action documentation
 
-An English site for changelog-action v0.2.1: a landing page that plays one release from the tag to its record in a changelog repository, the guides of a project and of a changelog repository, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
+An English site for changelog-action v0.2.2: a landing page that plays one release from the tag to its announcement in a changelog repository, the guides of a project and of a changelog repository, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
 
 The release notes in `content/changelog/` and the picture `public/thumb.png` are also read by the release workflow: keep their paths.
 
@@ -33,12 +33,12 @@ For a production server: `npm run build`, then `npm start`.
 | Location | Purpose |
 | --- | --- |
 | `content/index.mdx` | The landing page: the hero, the release stage, the principles, release → gate → record → commit, one section per idea, the release band, the get-started band |
-| `components/changelog.jsx` | The landing’s illustrations: the release stage, the job, the gate, the record and the decision. They show tact-app/reminders v0.1.1, the record of the root `README.md`; the changelog repository `acme/changelog` is a placeholder and the commit hashes are made up; the checks, decisions, messages, the commit and the record are the action’s own |
+| `components/changelog.jsx` | The landing’s illustrations: the release stage, the job, the gate, the record and the decision. They show tact-app/reminders v0.1.1, the announcement of the root `README.md`; the changelog repository `acme/changelog` is a placeholder and the commit hashes are made up; the checks, decisions, messages, the commit and the record are the action’s own |
 | `components/reveal.jsx` | Fades a block in when it scrolls into view |
 | `content/quick-start.md` | Get started: the release note, the picture, the card, the admission, the job, the first release |
 | `content/publish.md` | The steps of a publication: the inputs, the release, the project at the tag, the gate, the schema, the decision table, the commit, a race on main, a dry run, the log and the outputs |
 | `content/project.md` | What a project provides: the release note, the picture, the card, the kind, the signed release, the admission, migrating a project |
-| `content/record.md` | The record: its fields, the path, the canonical bytes, the types `release`, `milestone` and `revival`, the kinds, vetting a record, frozen records |
+| `content/record.md` | The announcement: its fields, the path, the canonical bytes, the kinds `release`, `milestone` and `revival`, the neighbours, vetting an announcement, frozen announcements |
 | `content/changelog-repository.md` | What a changelog repository provides: `main`, the schema as an npm pin, the gate `PUB_CHANGELOG` and the command that admits a project, the GitHub App, privacy |
 | `content/decisions.md` | Why it works this way, from the root `README.md` and `AGENTS.md` |
 | `content/reference.md` | Inputs and outputs of `action.yml`, the step summary, the exit codes, the commit, the tokens and cue |
@@ -60,7 +60,7 @@ The public origin in metadata comes from `SITE_URL` (see `site.mjs`). Internal l
 
 The newest release's changelog card says `LATEST`, the landing’s pill “Latest release” and its release band “THE LATEST RELEASE”; the release commit of the next version moves them to it, as AGENTS.md describes for every release.
 
-The guides restate the action’s contract: when an input, an output, a decision or a message changes in `action.yml`, `schema/changelog.cue` or `scripts/`, change the page that quotes it, and the illustrations in `components/changelog.jsx` that show it.
+The guides restate the action’s contract: when an input, an output, a decision or a message changes in `action.yml`, `schema/hugs/` or `scripts/`, change the page that quotes it, and the illustrations in `components/changelog.jsx` that show it.
 
 ## The picture
 

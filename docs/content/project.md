@@ -11,24 +11,24 @@ The action reads all of this from the project at the tag. A project agent that s
 
 The note lives at `docs/content/changelog/vX.Y.Z.md`, or at the path given by the `note` input, where `{tag}` stands for the tag. It is read at the commit of the tag.
 
-- **The heading.** Its first level-one heading, outside fenced code, is `# vX.Y.Z — Slogan.`: the tag, a dash (`—`, `–` or `-`) between spaces, and the slogan. The slogan is at most 48 characters; the record keeps it without the closing period, and an ellipsis stays.
+- **The heading.** Its first level-one heading, outside fenced code, is `# vX.Y.Z — Slogan.`: the tag, a dash (`—`, `–` or `-`) between spaces, and the slogan. The slogan is at most 48 characters; the announcement keeps it without the closing period, and an ellipsis stays.
 - **Front matter** is optional. The action reads only `title` and `description`, which must be plain one-line values: no block scalars, no `null`. Values may be quoted. Other keys are skipped.
 - **`title`**, when it is there, must equal the heading.
-- **`description`** is one line of at most 400 characters; runs of whitespace collapse to one space. Without it, the record's `description` is `null`.
-- **The body** is not announced: the record links to the GitHub release, and to the note itself through `notes-url` when the project's site shows it.
+- **`description`** is one line of at most 400 characters; runs of whitespace collapse to one space. Without it, the announcement's `description` is `null`.
+- **The body** is not announced: the announcement links to the GitHub release, and to the note itself through `notes-url` when the project's site shows it.
 
-The note of changelog-action v0.2.1 is an example:
+The note of changelog-action v0.2.2 is an example:
 
 ```md
 ---
-title: v0.2.1 — Pinned by commit, like the hub actions.
-description: changelog-action connect pins the step by the commit of its own release and writes the current skeleton of cd.hub.yml; check and link set the decision output; the repository's own workflows pin every action by commit.
+title: v0.2.2 — Announcements in the contract of Hugs.
+description: An announcement is history/<project>/<day>-<key>.json of the Hugs contract number 1, with the links of the other channels of the release as neighbors; publish writes only into a changelog repository whose hugs.json accepts it, and command link gives the facts of the changelog channel.
 ---
 
-# v0.2.1 — Pinned by commit, like the hub actions.
+# v0.2.2 — Announcements in the contract of Hugs.
 ```
 
-Check the note and the picture before the release exists with the action's own [`command: check`](/reference/#command-check) in the release workflow: it builds the record the release would get and checks it as the announcement will, so that the announcement is never refused after the release is out. A project's own release check can also refuse a slogan over 48 characters before the tag.
+Check the note and the picture before the release exists with the action's own [`command: check`](/reference/#command-check) in the release workflow: it builds the announcement the release would get and checks it as the publication will, so that the announcement is never refused after the release is out. A project's own release check can also refuse a slogan over 48 characters before the tag.
 
 ## The picture
 
@@ -41,13 +41,13 @@ The same file is the `og:image` of the project's site. Without it, or with a pic
 
 ## The card
 
-The description of the repository on GitHub, in the form `<emoji> <what it is>`, such as `📣 Publishes the announcement of a release.`, becomes the project's card: `project.emoji` and `project.about` in the record. The website of the repository becomes `project.url` when it is a plain https URL with a host name: no quotes, angle brackets, backslashes, spaces or user info. Without one, or with another form, left out with a warning, the name leads to the repository.
+The description of the repository on GitHub, in the form `<emoji> <what it is>`, such as `📣 Publishes the announcement of a release.`, becomes the project's card: `project.emoji` and `project.about` in the announcement. The website of the repository becomes `project.url` when it is a plain https URL with a host name: no quotes, angle brackets, backslashes, spaces or user info. Without one, or with another form, left out with a warning, the name leads to the repository.
 
 - A description that does not start with an emoji gives a card without one, with a warning.
 - An emoji the schema does not take, one of more than 8 code points, one that holds an ASCII character, or one Unicode counts as a letter, such as ℹ️, is left out with a warning.
 - A description with a control character gives a card without its text, with a warning.
 
-The card is read at every release, so the record keeps the card as it was then.
+The card is read at every release, so the announcement keeps the card as it was then.
 
 ## The kind
 

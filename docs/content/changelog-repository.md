@@ -1,11 +1,11 @@
 ---
 title: The changelog repository
-description: What a changelog repository provides to changelog-action — the branch main, the package pinned as an npm dependency and its check, the gate PUB_CHANGELOG, the command that admits a project and the procedures of the registry, and the GitHub App whose token the projects mint.
+description: What a changelog repository provides to changelog-action — the branch main, hugs.json, the package pinned as an npm dependency and its check, the gate PUB_CHANGELOG, the command that admits a project and the procedures of the registry, and the GitHub App whose token the projects mint.
 ---
 
 # The changelog repository
 
-A changelog repository receives the records and builds its feed from them. The action commits to it; the repository follows the action's schema.
+A changelog repository receives the announcements. It is a showcase of type `changelog` of the Hugs family: Hugs checks it and builds its feed. The action commits to it; the repository and the action follow the contract of Hugs, number 1.
 
 ## Set up
 
@@ -13,8 +13,9 @@ In this order, by the owner of the changelog repository's organization:
 
 1. Create a GitHub App with the repository permissions Contents: write and Variables: read, and install it on the changelog repository alone.
 2. Give its client id and private key to the projects as organization secrets, such as `RELEASER_CLIENT_ID` and `RELEASER_KEY`; a project's changelog job [mints a token](/quick-start/#5-the-job) with them.
-3. Pin the package and run its check in the repository's own build ([below](#the-check)).
-4. Admit the first project. This creates `PUB_CHANGELOG`, shared with the changelog repository alone; for a project `tool` of `acme/tool` and a changelog repository `acme/changelog`:
+3. Add [`hugs.json`](#hugsjson) at the root of the repository.
+4. Pin the package and run its check in the repository's own build ([below](#the-check)).
+5. Admit the first project. This creates `PUB_CHANGELOG`, shared with the changelog repository alone; for a project `tool` of `acme/tool` and a changelog repository `acme/changelog`:
 
    ```sh
    id="$(gh api repos/acme/tool -q .id)" && cid="$(gh api repos/acme/changelog -q .id)" && v="$(jq -cn --arg p tool --argjson id "$id" '{($p): $id}')" && gh api -X POST orgs/acme/actions/variables -f name=PUB_CHANGELOG -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
@@ -26,9 +27,19 @@ In this order, by the owner of the changelog repository's organization:
 
 The action commits to the branch `main`, through the GitHub API. A push to it deploys whatever the repository serves.
 
-## The schema
+## hugs.json
 
-Records follow `schema/changelog.cue` of the action version the repository pins. Every key of a record is required, `null` where the record has nothing to say; a URL is https with a host name and the plain characters only; an emoji holds no ASCII. [The record](/record/) has the fields.
+The configuration of the showcase, `#Showcase` of the contract, at the root of the repository:
+
+```json
+{ "schema": 1, "type": "changelog", "site": "https://changelog.example.org" }
+```
+
+`schema` is the newest contract the repository accepts, `site` its site, https and a host without a path. Before it writes, `publish` reads the file and refuses when there is none, when `type` is not `changelog`, or when `schema` is older than the contract the action writes; the repository then moves to a version of Hugs that reads that contract first. The repository itself is not written in the file: it is the one that holds it.
+
+## The contract
+
+Announcements follow `#ChangelogVersion` of the contract of Hugs, the package `schema/` of [octolab/hugs](https://github.com/octolab/hugs), which the action keeps unchanged in `schema/hugs/`. Every key is required, `null` where the announcement has nothing to say; a URL is https with a host name and the plain characters only; an emoji holds no ASCII. An announcement holds facts only, never the address of a page or a command. [The announcement](/record/) has the fields.
 
 ## The check
 
@@ -36,7 +47,7 @@ The package of the action ships the check a changelog repository runs, so that t
 
 ```json
 "devDependencies": {
-  "changelog-action": "github:octomation/changelog-action#v0.2.1"
+  "changelog-action": "github:octomation/changelog-action#v0.2.2"
 }
 ```
 
@@ -49,28 +60,24 @@ It installs `bin/`, `schema/`, `scripts/` and `examples/`, and the command `chan
   run: npx changelog-action check --gate required
 ```
 
-`changelog-action check [--root DIR] [--gate required]` checks the records under `DIR/changelog/`, the current directory by default:
+`changelog-action check [--root DIR] [--gate required]` checks the announcements under `DIR/history/`, the current directory by default:
 
-- each `index.json` against the definition of its type, `#Release`, `#Milestone` or `#Revival`, with cue v0.18.0: the one on `PATH`, or the pinned release downloaded and checked by its sha256;
-- a record directory holds `index.json` and an optional `thumb.png`, nothing else, and `changelog/` holds only record directories;
-- the directory is `<UTC day of published_at>-<project.name>-<key>`, the key being the tag, the milestone or `revived`;
-- `thumb` is `thumb.png` exactly when the picture is there, and the picture is a PNG of 2400×1260 or 1200×630, at most 2 MiB;
-- one `project.name` belongs to one `repository_id`, across all records;
-- with `PUB_CHANGELOG` in the environment, every record whose publisher is not `manual` is admitted for its `repository_id`. Without the variable the admission is not checked, with a note; `--gate required` makes that a failure, as it should be in CI.
+- each `history/<project>/<day>-<key>.json` against `#ChangelogVersion` of `schema/hugs/`, with cue v0.18.0: the one on `PATH`, or the pinned release downloaded and checked by its sha256;
+- `history/` holds a directory for each project, and a project directory holds announcements and their pictures, nothing else;
+- the directory is `project.name`, the file name `<UTC day of published_at>-<key>`, the key being the tag, the milestone or `revived`;
+- `thumb` is `<day>-<key>.png` exactly when the picture is there, and the picture is a PNG of 2400×1260 or 1200×630, at most 2 MiB;
+- one `project.name` belongs to one `repository_id`, across all announcements;
+- with `PUB_CHANGELOG` in the environment, every announcement not `written_by: "manual"` is admitted for its `repository_id`. Without the variable the admission is not checked, with a note; `--gate required` makes that a failure, as it should be in CI.
 
-It prints `changelog: <n> records, <m> projects` and exits 0, or lists the problems on stderr and exits 1; a usage error exits 2. The action runs the same functions on the record it is about to write, so a publication that passes the action passes the check.
+It prints `changelog: <n> records, <m> projects` and exits 0, or lists the problems on stderr and exits 1; a usage error exits 2. The action runs the same functions on the announcement it is about to write, so a publication that passes the action passes the check. `hugs.json`, the traces of the previous contract and the build of the site are the check and the build of Hugs.
 
-`examples/changelog/` is a changelog as the action writes it, a release with its picture and a hand-written milestone, kept current by the action's tests: a changelog repository can test its own build on it.
+`examples/changelog/` is a changelog as the action writes it, `hugs.json`, a release with its picture and a hand-written milestone, kept current by the action's tests: a changelog repository can test its own build on it.
 
 ## Versions of the writers and of the check
 
 A changelog repository's check must take everything a writer it still admits can write: a workflow lives in every old tag of a project and can run again years later, with the version of the action it pinned, for a release that was never announced. The registry admits repositories, not versions.
 
-- A rule that a writer still admitted can break comes with a new `schema` number, never inside an existing one; the check of a version takes each record by its number. The changelog repository moves to the version whose check takes both numbers first, and only then a project moves to the version that writes the new one.
-- A rule no writer can break, such as a key every version writes, may be required in place, after every record the changelog repository holds is checked against it.
-- Before 1.0, a change that a changelog repository must follow, such as a new required field, a narrower rule or a new type, is a new minor version of the action.
-
-v0.1.2 is the one exception: it made `schema: 1` stricter in place, in a patch, while the action was used by one changelog repository and two projects. What v0.1.2 writes passes the schema of v0.1.0, and what v0.1.0 or v0.1.1 writes passes the schema of v0.1.2 as long as the project's website and its `notes-url` are plain https URLs with a host name. A late announcement from an old tag after the website changed to another form would fail the check; that record is then fixed by hand.
+The form belongs to the contract of Hugs: any change of it is the next number of the package in `octolab/hugs`. A changelog repository raises `schema` in its `hugs.json` only when its version of Hugs reads the new number, and the action refuses to write a contract newer than the one the repository accepts. An announcement of the previous contract, with `publisher` and the layout `changelog/<date>-<project>-<key>/`, fails the check; a project that announces with an action of the previous contract is refused by `publish` on `hugs.json` or fails the check, and moves to this version of the action.
 
 ## The gate
 
@@ -82,7 +89,7 @@ An organization variable `PUB_CHANGELOG` holds a JSON object of project name to 
 
 The action reads it with the token of the run, from the organization variables shared with the changelog repository, on every attempt of a publication. A project is admitted when its name maps to the id of the repository that runs the release. Because the gate keys on the id, a moved or renamed repository stays admitted.
 
-A name in a changelog belongs to one repository for good. Its records keep it: the check refuses one name of two repositories, and the action refuses to publish a name whose records are of another repository. A new repository takes another name.
+A name in a changelog belongs to one repository for good. Its announcements keep it: the check refuses one name of two repositories, and the action refuses to publish a name whose announcements under `history/<project>/` are of another repository. A new repository takes another name.
 
 The gate states intent and stops mistakes. It is not an access boundary: anyone who can mint a token for the changelog repository can write past it.
 
@@ -104,10 +111,10 @@ A variable and a commit cannot change together, and the variable has no conditio
 
 - One owner edits the registry at a time.
 - The registry is changed only while no publication of the names it changes runs and none can start: the owner sees that the project's release workflows are idle and, for a project they do not run themselves, takes the Releaser credentials from it first. The action reads the gate again on each attempt, which narrows what a slip can do and does not replace the rule.
-- To end a publisher, in this order: stop and drain its publications as above; a commit that takes its records over, each with `publisher: "manual"`; `changelog-action check --gate required` on `main` with the candidate value of the variable in the environment; then the removal of the name from the variable.
-- A name is never given to another repository while its records stand.
+- To end a publisher, in this order: stop and drain its publications as above; a commit that takes its announcements over, each with `written_by: "manual"`; `changelog-action check --gate required` on `main` with the candidate value of the variable in the environment; then the removal of the name from the variable.
+- A name is never given to another repository while its announcements stand.
 
-If a publication slips between these steps, the check fails on its record until that record is taken over too. The procedure prevents it; nothing in the code can.
+If a publication slips between these steps, the check fails on its announcement until that one is taken over too. The procedure prevents it; nothing in the code can.
 
 ## The GitHub App
 
@@ -115,4 +122,4 @@ A GitHub App installed on the changelog repository, with the repository permissi
 
 ## Privacy
 
-A changelog repository may be private. The log of a project's job is public, so it carries only the record, which comes from the public project; the decision, with the path of this project's record and the commit id; and the errors of `cue vet`. A refusal for a name held by another repository names neither that repository nor its record. It never carries the registry, the rest of the tree under `changelog/` or a response body of the changelog repository's API, and the gate's messages are fixed strings.
+A changelog repository may be private. The log of a project's job is public, so it carries only the announcement, which comes from the public project and its workflow; the decision, with the path of this project's announcement and the commit id; and the errors of `cue vet`. A refusal for a name held by another repository does not name that repository. It never carries the registry, `hugs.json`, the rest of the tree under `history/` or a response body of the changelog repository's API, and the gate's messages are fixed strings.

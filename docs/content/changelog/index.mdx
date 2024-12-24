@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: What changes with each changelog-action release for the workflows that call it and the changelog repositories that receive its records.
+description: What changes with each changelog-action release for the workflows that call it and the changelog repositories that receive its announcements.
 ---
 
 import Link from 'next/link'
@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action and for the changelog repositories that follow its schema.
 
+<Link href="/changelog/v0.2.2/" className="release-entry">
+  <span className="release-label">v0.2.2 · LATEST</span>
+  <h2>Announcements in the contract of Hugs.</h2>
+  <p>An announcement is history/&lt;project&gt;/&lt;day&gt;-&lt;key&gt;.json of the Hugs contract number 1, with the links of the other channels of the release as neighbors; publish writes only into a changelog repository whose hugs.json accepts it, and command link gives the facts of the changelog channel.</p>
+  <p>Breaking, as a patch of this line: changelog repositories move to the new layout and add hugs.json first; publishers pass links and catalog-repository.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.2.1/" className="release-entry">
-  <span className="release-label">v0.2.1 · LATEST</span>
+  <span className="release-label">v0.2.1 · STABLE</span>
   <h2>Pinned by commit, like the hub actions.</h2>
   <p>changelog-action connect pins the step by the commit of its own release and writes the current skeleton of cd.hub.yml; check and link set the decision output; the repository's own workflows pin every action by commit.</p>
   <p>A patch: workflows that call the action change nothing.</p>

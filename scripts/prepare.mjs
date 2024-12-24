@@ -9,14 +9,14 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-import { placeProblems } from './check.mjs'
+import { placeOf, placeProblems } from './check.mjs'
 import { ensureCue } from './cue.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { client, encodePath } from './github.mjs'
 import { checkPicture, readNote } from './note.mjs'
 import { cardFrom, KINDS, REPOSITORY } from './publish.mjs'
-import { canonical, dayOf, kindOf, NAME, PICTURE_FILE, plainURL, RECORD_FILE, recordDir, releaseRecord, ROOT, STABLE, toSecond } from './record.mjs'
-import { vet } from './schema.mjs'
+import { canonical, kindOf, NAME, plainURL, recordPath, releaseRecord, STABLE, toSecond } from './record.mjs'
+import { VERSION_DEFINITION, vet } from './schema.mjs'
 
 const refuse = (message) => {
   throw new RefusedError(message)
@@ -36,7 +36,8 @@ function readFile(path) {
 // bodyFile, path, project, record }: title and body are the heading and what
 // follows it, for the GitHub release; bodyFile holds the body. opts:
 // workspace, sourceTag, sourceSha, callerRepository, repositoryId, project,
-// note, thumb, kind, notesUrl, githubToken, publisher, bodyFile.
+// note, thumb, kind, notesUrl, githubToken, writtenBy, bodyFile. The record
+// has no neighbours: the links of a release exist only after it.
 export async function prepare(opts, deps = {}) {
   const log = deps.log || console.log
   const warn = deps.warn || ((m) => log(`::warning::${m}`))
@@ -89,18 +90,19 @@ export async function prepare(opts, deps = {}) {
     description: note.description,
     notesUrl,
     thumb: Boolean(thumb),
-    publisher: opts.publisher,
+    writtenBy: opts.writtenBy,
+    neighbors: [],
   })
   const bytes = canonical(record)
-  const name = recordDir(dayOf(record.published_at), project, tag).slice(ROOT.length + 1)
-  const placed = placeProblems(name, record, thumb ? [RECORD_FILE, PICTURE_FILE] : [RECORD_FILE], thumb)
+  const { stem } = placeOf(record)
+  const placed = placeProblems(project, stem, record, thumb)
   if (placed.length) refuse(`the record of ${tag} would not pass the check of a changelog repository: ${placed.join('; ')}`)
   const cue = deps.cue || (await ensureCue())
-  const errors = (deps.vet || vet)(cue, bytes, '#Release')
-  if (errors.length) refuse(`the record of ${tag} would not pass schema/changelog.cue:\n${errors.join('\n')}`)
+  const errors = (deps.vet || vet)(cue, bytes, VERSION_DEFINITION)
+  if (errors.length) refuse(`the record of ${tag} would not pass ${VERSION_DEFINITION} of schema/hugs/:\n${errors.join('\n')}`)
   log(`${caller} ${tag}: the record its release would get passes:\n${bytes.trimEnd()}`)
 
   const bodyFile = opts.bodyFile || join(tmpdir(), `changelog-action-${project}-${tag}.md`)
   writeFileSync(bodyFile, note.body)
-  return { title: note.title, body: note.body, bodyFile, path: `${ROOT}/${name}/${RECORD_FILE}`, project, record }
+  return { title: note.title, body: note.body, bodyFile, path: recordPath(project, stem), project, record }
 }

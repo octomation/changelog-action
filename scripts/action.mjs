@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The action's entry point: maps the inputs of action.yml to publish, or to
-// prepare for command: check, or to link for command: link, writes the outputs and the step summary. Exit
-// codes: 0 success or nothing to do, 1 refused or an API failure, 2 usage.
+// prepare for command: check, or to link for command: link, writes the
+// outputs and the step summary. Exit codes: 0 success or nothing to do, 1
+// refused or an API failure, 2 usage.
 
 import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +14,7 @@ import { link } from './link.mjs'
 import { prepare } from './prepare.mjs'
 import { publish } from './publish.mjs'
 
-// VERSION is the action's own version, from package.json: the publisher of
+// VERSION is the action's own version, from package.json: the written_by of
 // its records whatever ref the workflow pins. cd refuses a tag that differs.
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
@@ -48,7 +49,7 @@ const boolean = (name, env) => {
 }
 
 // check runs command: check, the note and the picture before the release.
-async function check(env, deps, publisher) {
+async function check(env, deps, writtenBy) {
   const tag = tagOf(env)
   if (!tag) throw new UsageError('the action needs the input: tag')
   const out = await prepare(
@@ -64,7 +65,7 @@ async function check(env, deps, publisher) {
       kind: input('kind', env),
       notesUrl: input('notes-url', env),
       githubToken: input('github-token', env),
-      publisher,
+      writtenBy,
       bodyFile: join(env.RUNNER_TEMP || tmpdir(), `changelog-action-${tag}.md`),
     },
     deps,
@@ -76,9 +77,9 @@ async function check(env, deps, publisher) {
   return 0
 }
 
-// linkStep runs command: link, the link of the changelog for the hubs: it
-// prints the link, sets the output link and writes link-file, decision link;
-// no link, no file, an empty output and decision none.
+// linkStep runs command: link, the link of the changelog for the neighbours:
+// it prints the link, sets the output link and writes link-file, decision
+// link; no link, no file, an empty output and decision none.
 async function linkStep(env, deps) {
   const workspace = env.GITHUB_WORKSPACE || '.'
   // the file of an earlier run goes first: a failure below leaves no link
@@ -93,6 +94,8 @@ async function linkStep(env, deps) {
       workspace,
       tag,
       callerRepository: env.GITHUB_REPOSITORY,
+      catalog: input('catalog-repository', env),
+      project: input('project', env),
       note: input('note', env) || 'docs/content/changelog/{tag}.md',
       notesUrl: input('notes-url', env),
       githubToken: input('github-token', env),
@@ -108,17 +111,18 @@ async function linkStep(env, deps) {
   const log = deps.log || console.log
   log(json ? `changelog link: ${json}` : `changelog link: none, ${out.reason}`)
   if (env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n| Release | Link |\n|:--|:--|\n| ${cell(tag)} | ${cell(out.link?.url) || `none: ${cell(out.reason)}`} |\n`)
+    const shown = out.link ? `${out.link.showcase} ${out.link.name}` : `none: ${out.reason}`
+    appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n| Release | Link |\n|:--|:--|\n| ${cell(tag)} | ${cell(shown)} |\n`)
   }
   return 0
 }
 
 export async function main(env = process.env, deps = {}) {
-  const publisher = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/changelog-action'}@v${VERSION}`
+  const writtenBy = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/changelog-action'}@v${VERSION}`
   const command = input('command', env) || 'publish'
   try {
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be ${COMMANDS.join(' or ')}, not ${command}`)
-    if (command === 'check') return await check(env, deps, publisher)
+    if (command === 'check') return await check(env, deps, writtenBy)
     if (command === 'link') return await linkStep(env, deps)
     const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
     if (!tagOf(env)) missing.push('tag')
@@ -141,7 +145,8 @@ export async function main(env = process.env, deps = {}) {
         thumb: input('thumb', env),
         kind: input('kind', env),
         notesUrl: input('notes-url', env),
-        publisher,
+        links: input('links', env),
+        writtenBy,
         dryRun,
       },
       deps,

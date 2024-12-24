@@ -38,7 +38,7 @@ test('the newest release note and the picture of this repository pass command ch
       {
         workspace: fileURLToPath(new URL('..', import.meta.url)), sourceTag: tag, sourceSha: '', callerRepository: 'octomation/changelog-action', repositoryId: '',
         project: '', note: 'docs/content/changelog/{tag}.md', thumb: 'docs/public/thumb.png', kind: '', notesUrl: 'https://changelog-action.octolab.org/changelog/{tag}/',
-        githubToken: '', publisher: `octomation/changelog-action@v${VERSION}`, bodyFile,
+        githubToken: '', writtenBy: `octomation/changelog-action@v${VERSION}`, bodyFile,
       },
       { sourceClient, cue: await ensureCue(), log: () => {}, warn: (m) => assert.fail(m) },
     )

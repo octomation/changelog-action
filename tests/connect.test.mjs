@@ -12,9 +12,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { cli } from '../scripts/cli.mjs'
-import { connect as write, region, scalar, SKELETON, stepInputs, tagCommit } from '../scripts/connect.mjs'
+import { connect as write, MERGE, PREVIOUS_MERGE, region, scalar, SKELETON, stepInputs, tagCommit } from '../scripts/connect.mjs'
 
 const NOTES = 'https://maintainer.octolab.org/changelog/{tag}/'
+const CATALOG = 'example/changelog'
 const SHA = 'a'.repeat(40)
 const RELEASED = 'c'.repeat(40)
 
@@ -22,7 +23,7 @@ const RELEASED = 'c'.repeat(40)
 // with the tag of the version at the commit given.
 const OFFLINE = () => ({ sha: null, why: 'offline' })
 const online = (sha) => (tag) => (tag === 'v0.2.0' ? { sha } : { sha: null, why: `no tag ${tag}` })
-const connect = (opts) => write({ resolve: OFFLINE, ...opts })
+const connect = (opts) => write({ resolve: OFFLINE, catalog: CATALOG, ...opts })
 
 const channel = (name) => `      # hub:link:${name} v1
       - name: Link ${name}
@@ -35,18 +36,25 @@ const channel = (name) => `      # hub:link:${name} v1
       # /hub:link:${name}
 `
 
-const hub = (...channels) => `# hub:cd.hub v1 — the hub actions' skills manage the hub: blocks; edit outside them freely
+// the step that collects the links, at the indent of the steps of a job
+const step = (lines) => lines.map((l) => `      ${l}\n`).join('')
+
+const hubWith = (merge, ...channels) => `# hub:cd.hub v1 — the hub actions' skills manage the hub: blocks; edit outside them freely
 name: Hubs
 jobs:
+  tag:
+    steps:
+      - id: merge
+        run: echo not this one
   links:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # hub:links begin
 ${channels.map(channel).join('')}      # hub:links end
-      - id: merge
-  # hub:publish begin
+${merge}  # hub:publish begin
   # hub:publish end
 `
+const hub = (...channels) => hubWith(step(MERGE), ...channels)
 
 const CD = `jobs:
   release:
@@ -71,7 +79,28 @@ function repo(files) {
 }
 
 const read = (root) => readFileSync(join(root, '.github/workflows/cd.hub.yml'), 'utf8')
-const ours = (over = {}) => region({ uses: 'octomation/changelog-action@v0.2.0 # pin: sha after release', notesUrl: NOTES, ...over }).join('\n') + '\n'
+const ours = (over = {}) => region({ uses: 'octomation/changelog-action@v0.2.0 # pin: sha after release', catalog: CATALOG, notesUrl: NOTES, ...over }).join('\n') + '\n'
+
+test('the region names the changelog repository and the link file, and the inputs given', () => {
+  assert.equal(
+    ours({ project: 'rocket', note: 'docs/notes/{tag}.md' }),
+    `      # hub:link:changelog v1
+      - name: Link changelog
+        continue-on-error: true
+        uses: octomation/changelog-action@v0.2.0 # pin: sha after release
+        with:
+          command: link
+          tag: \${{ needs.tag.outputs.tag }}
+          catalog-repository: example/changelog
+          link-file: .hub-links/changelog.json
+          project: 'rocket'
+          notes-url: ${NOTES}
+          note: docs/notes/{tag}.md
+      # /hub:link:changelog
+`,
+  )
+  assert.ok(!ours({ notesUrl: '' }).includes('notes-url'))
+})
 
 test('the region goes after the channel before it in the alphabet, else right after the begin marker', () => {
   for (const [channels, want] of [
@@ -98,8 +127,32 @@ test('notes-url comes from the announcement step of the release workflow, and st
   try {
     assert.equal(connect({ root, version: '0.2.0' }).status, 'added')
     assert.ok(read(root).includes(`          notes-url: ${NOTES}\n`))
+    assert.ok(read(root).includes(`          catalog-repository: ${CATALOG}\n`))
     rmSync(join(root, '.github/workflows/cd.yml'))
     assert.equal(connect({ root, version: '0.2.0' }).status, 'unchanged')
+    // the region keeps the changelog repository it names
+    assert.equal(connect({ root, catalog: '', version: '0.2.0' }).status, 'unchanged')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the changelog repository is never taken from another workflow', () => {
+  const text = hub()
+  const root = repo({ '.github/workflows/cd.hub.yml': text, '.github/workflows/cd.yml': CD })
+  try {
+    assert.throws(() => connect({ root, catalog: '', version: '0.2.0' }), /no changelog repository: pass --catalog-repository/)
+    assert.equal(read(root), text)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('without notes-url the region goes without it', () => {
+  const root = repo({ '.github/workflows/cd.hub.yml': hub() })
+  try {
+    assert.equal(connect({ root, version: '0.2.0' }).status, 'added')
+    assert.equal(read(root), hub().replace('# hub:links begin\n', `# hub:links begin\n${ours({ notesUrl: '' })}`))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -169,7 +222,9 @@ test('broken markers, two regions or no notes-url change nothing', async () => {
     ['no markers', hub().replace('      # hub:links end\n', ''), {}, /not one pair/],
     ['unclosed', hub('brew').replace('      # /hub:link:brew\n', ''), {}, /hub:link:brew is not closed/],
     ['twice', hub().replace('# hub:links begin\n', `# hub:links begin\n${ours()}${ours()}`), {}, /there twice/],
-    ['no notes-url', hub(), { notesUrl: '' }, /no notes-url/],
+    ['no changelog repository', hub(), { catalog: '' }, /no changelog repository/],
+    ['a URL for a repository', hub(), { catalog: 'https://changelog.example.org' }, /is not owner\/repo/],
+    ['a project not in kebab-case', hub(), { project: 'Rocket' }, /not kebab-case/],
     ['http', hub(), { notesUrl: 'http://x.example/{tag}/' }, /not a plain https URL/],
     ['a bad pin', hub(), { pin: 'v0.2.0' }, /not a commit id/],
   ]) {
@@ -189,9 +244,111 @@ test('broken markers, two regions or no notes-url change nothing', async () => {
   }
 })
 
+test('the skeleton collects the links with the step of the line', () => {
+  assert.ok(SKELETON.includes(step(MERGE)))
+  assert.ok(SKELETON.includes('      links: ${{ steps.merge.outputs.links }}\n'))
+})
+
+test('the earlier step that collects an object is replaced, and the message says so', () => {
+  const text = hubWith(step(PREVIOUS_MERGE), 'brew')
+  const root = repo({ '.github/workflows/cd.hub.yml': text })
+  try {
+    const r = connect({ root, notesUrl: NOTES, version: '0.2.0' })
+    assert.equal(r.status, 'added')
+    assert.match(r.message, /the step Merge the links of the job links replaced/)
+    assert.match(r.diff, /^- .*reduce inputs/m)
+    assert.equal(read(root), hub('brew').replace('# /hub:link:brew\n', `# /hub:link:brew\n${ours()}`))
+    assert.equal(connect({ root, notesUrl: NOTES, version: '0.2.0' }).status, 'unchanged')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+  // with the region up to date already, the step alone is replaced
+  const only = repo({ '.github/workflows/cd.hub.yml': hubWith(step(PREVIOUS_MERGE)).replace('# hub:links begin\n', `# hub:links begin\n${ours()}`) })
+  try {
+    const r = connect({ root: only, notesUrl: NOTES, version: '0.2.0' })
+    assert.equal(r.status, 'updated')
+    assert.match(r.message, /is up to date; the step Merge the links of the job links replaced/)
+    assert.equal(read(only), hub().replace('# hub:links begin\n', `# hub:links begin\n${ours()}`))
+  } finally {
+    rmSync(only, { recursive: true, force: true })
+  }
+})
+
+test('a newer region still gets the step that collects the links replaced', () => {
+  const text = hubWith(step(PREVIOUS_MERGE)).replace('# hub:links begin\n', `# hub:links begin\n${ours().replace('hub:link:changelog v1', 'hub:link:changelog v2')}`)
+  const root = repo({ '.github/workflows/cd.hub.yml': text })
+  try {
+    const r = connect({ root, notesUrl: NOTES, version: '0.2.0' })
+    assert.equal(r.status, 'newer')
+    assert.match(r.message, /left as it is; the step Merge the links of the job links replaced/)
+    assert.ok(read(root).includes(step(MERGE)))
+    assert.ok(read(root).includes('# hub:link:changelog v2'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('comments around the jobs do not hide the job links', () => {
+  const text = hub()
+    .replace('jobs:\n', 'jobs: # the jobs\n')
+    .replace('  links:\n', '# the links of the channels\n  links: # collects them\n')
+  const root = repo({ '.github/workflows/cd.hub.yml': text })
+  try {
+    assert.equal(connect({ root, notesUrl: NOTES, version: '0.2.0' }).status, 'added')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+  // the next job with a comment ends the job links: its step is not taken
+  const next = hubWith('').replace('  # hub:publish begin\n', `  other: # another job\n    steps:\n${step(MERGE)}  # hub:publish begin\n`)
+  const other = repo({ '.github/workflows/cd.hub.yml': next })
+  try {
+    assert.throws(() => connect({ root: other, notesUrl: NOTES, version: '0.2.0' }), /line 8: the job links has no step Merge the links/)
+  } finally {
+    rmSync(other, { recursive: true, force: true })
+  }
+})
+
+test('a step that collects the links in another form, or none, is refused with its line', () => {
+  for (const [name, text, message] of [
+    ['another form', hubWith(step(['- id: merge', '  run: echo "links=[]" >> "$GITHUB_OUTPUT"'])), /line 13: the step Merge the links is not one connect knows/],
+    ['no step', hubWith(''), /line 8: the job links has no step Merge the links/],
+    ['no job links', hub().replace('  links:\n', '  collect:\n'), /line 3: jobs has no job links/],
+  ]) {
+    const root = repo({ '.github/workflows/cd.hub.yml': text })
+    try {
+      assert.throws(() => connect({ root, notesUrl: NOTES, version: '0.2.0' }), message, name)
+      assert.equal(read(root), text, name)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+})
+
+test('--channel names the region and the link file: two changelog repositories side by side', () => {
+  const root = repo({ '.github/workflows/cd.hub.yml': hub('brew') })
+  try {
+    assert.equal(connect({ root, notesUrl: NOTES, version: '0.2.0' }).status, 'added')
+    assert.equal(connect({ root, channel: 'changelog-maker', catalog: 'maker/site', notesUrl: NOTES, version: '0.2.0' }).status, 'added')
+    const text = read(root)
+    assert.ok(text.includes(`# /hub:link:changelog\n${ours({ channel: 'changelog-maker', catalog: 'maker/site' })}`))
+    assert.ok(text.includes('          link-file: .hub-links/changelog-maker.json\n'))
+    assert.ok(text.includes('          catalog-repository: maker/site\n'))
+    assert.ok(text.includes(`          catalog-repository: ${CATALOG}\n`))
+    // each region keeps its own changelog repository
+    assert.equal(connect({ root, channel: 'changelog-maker', catalog: '', notesUrl: NOTES, version: '0.2.0' }).status, 'unchanged')
+    assert.equal(connect({ root, catalog: '', notesUrl: NOTES, version: '0.2.0' }).status, 'unchanged')
+    for (const bad of ['Changelog', 'change_log', '-x', 'x-', 'a--b', 'brew', 'install', 'vanity', 'skills', 'tag', 'links']) {
+      assert.throws(() => connect({ root, channel: bad, version: '0.2.0' }), /--channel/, bad)
+    }
+    assert.equal(read(root), text)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('stepInputs reads the keys of the step only', () => {
   const lines = CD.split('\n')
-  assert.deepEqual(stepInputs(lines, (ref) => ref.startsWith('octomation/changelog-action@')), [{ 'notes-url': NOTES }])
+  assert.deepEqual(stepInputs(lines, (ref) => ref.startsWith('octomation/changelog-action@')), [{ 'catalog-repository': 'octopot/kamil.samigullin.info', 'notes-url': NOTES }])
 })
 
 test('changelog-action connect: flags, output and exit codes', async () => {
@@ -199,7 +356,12 @@ test('changelog-action connect: flags, output and exit codes', async () => {
   try {
     const out = []
     const err = []
-    assert.equal(await cli(['connect', '--root', root, '--notes-url', NOTES], { out: (m) => out.push(m), err: (m) => err.push(m), resolve: OFFLINE }), 0, err.join('\n'))
+    assert.equal(await cli(['connect', '--root', root, '--notes-url', NOTES], { out: () => {}, err: () => {}, resolve: OFFLINE }), 2, 'no --catalog-repository')
+    assert.equal(await cli(['connect', '--root', root, '--catalog-repository', CATALOG, '--project', 'maintainer', '--notes-url', NOTES], { out: (m) => out.push(m), err: (m) => err.push(m), resolve: OFFLINE }), 0, err.join('\n'))
+    assert.ok(read(root).includes("          project: 'maintainer'\n"))
+    assert.equal(await cli(['connect', '--root', root, '--channel', 'changelog-two', '--catalog-repository', 'maker/site'], { out: (m) => out.push(m), err: (m) => err.push(m), resolve: OFFLINE }), 0, err.join('\n'))
+    assert.ok(read(root).includes('# hub:link:changelog-two v1\n'))
+    assert.equal(await cli(['connect', '--root', root, '--channel', 'brew', '--catalog-repository', 'maker/site'], { out: () => {}, err: () => {}, resolve: OFFLINE }), 2)
     assert.match(out[0], /hub:link:changelog v1 added/)
     assert.match(err.join('\n'), /^changelog-action: note: octomation\/changelog-action v\d+\.\d+\.\d+ could not be resolved to a commit \(offline\)/m)
     assert.equal(await cli(['connect', `--root=${root}`, '--pin', 'nope'], { out: (m) => out.push(m), err: (m) => err.push(m), resolve: OFFLINE }), 2)
@@ -213,12 +375,12 @@ test('the step pins the commit of the tag of its version; --pin overrides it', (
   const root = repo({ '.github/workflows/cd.hub.yml': hub() })
   try {
     const asked = []
-    const r = write({ root, notesUrl: NOTES, version: '0.2.0', resolve: (tag) => (asked.push(tag), online(RELEASED)(tag)) })
+    const r = write({ root, catalog: CATALOG, notesUrl: NOTES, version: '0.2.0', resolve: (tag) => (asked.push(tag), online(RELEASED)(tag)) })
     assert.equal(r.status, 'added')
     assert.equal(r.note, undefined)
     assert.deepEqual(asked, ['v0.2.0'])
     assert.equal(read(root), hub().replace('# hub:links begin\n', `# hub:links begin\n${ours({ uses: `octomation/changelog-action@${RELEASED} # v0.2.0` })}`))
-    assert.equal(write({ root, notesUrl: NOTES, version: '0.2.0', resolve: online(RELEASED) }).status, 'unchanged')
+    assert.equal(write({ root, catalog: CATALOG, notesUrl: NOTES, version: '0.2.0', resolve: online(RELEASED) }).status, 'unchanged')
     const pinned = write({ root, version: '0.2.0', pin: SHA, resolve: () => assert.fail('--pin reads no tag') })
     assert.equal(pinned.status, 'updated')
     assert.ok(read(root).includes(`        uses: octomation/changelog-action@${SHA} # v0.2.0\n`))
@@ -230,7 +392,7 @@ test('the step pins the commit of the tag of its version; --pin overrides it', (
 test('without the network: a pinned commit is kept, else the tag with its mark, each with a note', () => {
   const root = repo({ '.github/workflows/cd.hub.yml': hub() })
   try {
-    const first = write({ root, notesUrl: NOTES, version: '0.2.0', resolve: OFFLINE })
+    const first = write({ root, catalog: CATALOG, notesUrl: NOTES, version: '0.2.0', resolve: OFFLINE })
     assert.equal(first.status, 'added')
     assert.ok(read(root).includes('        uses: octomation/changelog-action@v0.2.0 # pin: sha after release\n'))
     assert.match(first.note, /v0\.2\.0 could not be resolved to a commit \(offline\); the step takes the tag for now/)

@@ -1,6 +1,7 @@
 {
   "schema": 1,
-  "type": "milestone",
+  "type": "changelog",
+  "kind": "milestone",
   "project": {
     "name": "reminders",
     "emoji": "\ud83d\udcc5",
@@ -10,13 +11,18 @@
   },
   "repository": "tact-app/reminders",
   "repository_id": 1477481831,
+  "tag": null,
+  "sha": null,
   "milestone": "started",
   "published_at": "2026-11-30T10:00:00Z",
   "slogan": "Reminders started",
   "description": null,
   "links": {
+    "release": null,
+    "notes": null,
     "page": null
   },
   "thumb": null,
-  "publisher": "manual"
+  "written_by": "manual",
+  "neighbors": []
 }

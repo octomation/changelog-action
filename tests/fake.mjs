@@ -1,15 +1,18 @@
 // An in-memory GitHub for the tests: the project's repository with its tag,
-// release and files, and the changelog repository with its main, its tree
-// under changelog/ and its organization variables. rest and graphql answer
-// the calls the action makes and record the writes.
+// release and files, and the changelog repository with its main, its
+// hugs.json, its tree under history/ and its organization variables. rest
+// and graphql answer the calls the action makes and record the writes.
 
 import { Buffer } from 'node:buffer'
 
 export const CALLER = 'tact-app/reminders'
 export const CALLER_ID = 1477481831
-export const CATALOG = 'octopot/kamil.samigullin.info'
+export const CATALOG = 'octolab/changelog'
 export const SHA = '0123456789abcdef0123456789abcdef01234567'
 export const TAG = 'v0.1.1'
+
+// SHOWCASE is the hugs.json of the changelog repository.
+export const SHOWCASE = { schema: 1, type: 'changelog', site: 'https://changelog.example.org' }
 
 // png makes the header of a PNG of the given size, padded to bytes.
 export function png(width, height, bytes = 64) {
@@ -42,7 +45,10 @@ export function world(over = {}) {
     variables: [{ name: 'PUB_CHANGELOG', value: JSON.stringify({ reminders: CALLER_ID }) }],
     variablesError: null,
     head: 'head0',
-    // directory name under changelog/ → { 'index.json': Buffer }
+    // hugs.json of the changelog repository: an object, or null for none
+    showcase: SHOWCASE,
+    showcaseError: null,
+    // project directory under history/ → { '<day>-<key>.json': Buffer }
     records: {},
     stale: 0,
     commits: [],
@@ -82,9 +88,17 @@ export function clients(w) {
       }
       if (p === `/repos/${CATALOG}/git/ref/heads/main`) return { object: { sha: w.head } }
       if (p === `/repos/${CATALOG}/git/commits/${w.head}`) return { tree: { sha: 'root' } }
-      if (p === `/repos/${CATALOG}/git/trees/root`) return { tree: Object.keys(w.records).length ? [{ path: 'changelog', type: 'tree', sha: 'cl' }] : [] }
-      if (p === `/repos/${CATALOG}/git/trees/cl`) return { truncated: Boolean(w.truncated), tree: Object.keys(w.records).map((d) => ({ path: d, type: 'tree' })) }
-      const m = /^\/repos\/[^/]+\/[^/]+\/contents\/changelog\/([^/]+)\/(.+)\?ref=/.exec(p)
+      if (p === `/repos/${CATALOG}/git/trees/root`) return { tree: Object.keys(w.records).length ? [{ path: 'history', type: 'tree', sha: 'history' }] : [] }
+      if (p === `/repos/${CATALOG}/git/trees/history`) return { truncated: Boolean(w.truncated), tree: Object.keys(w.records).map((d) => ({ path: d, type: 'tree', sha: `project:${d}` })) }
+      const t = /^\/repos\/[^/]+\/[^/]+\/git\/trees\/project:(.+)$/.exec(p)
+      if (t) return { tree: Object.keys(w.records[t[1]] ?? {}).map((f) => ({ path: f, type: 'blob' })) }
+      if (p.startsWith(`/repos/${CATALOG}/contents/hugs.json?ref=`)) {
+        if (w.showcaseError) throw w.showcaseError
+        if (w.showcase === null) return null
+        const bytes = Buffer.from(typeof w.showcase === 'string' ? w.showcase : JSON.stringify(w.showcase))
+        return { type: 'file', encoding: 'base64', content: bytes.toString('base64') }
+      }
+      const m = /^\/repos\/[^/]+\/[^/]+\/contents\/history\/([^/]+)\/(.+)\?ref=/.exec(p)
       if (m) {
         if (w.recordError?.[m[1]]) throw w.recordError[m[1]]
         const bytes = w.records[m[1]]?.[m[2]]

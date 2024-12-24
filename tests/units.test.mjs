@@ -57,11 +57,12 @@ test('card: the first grapheme when it is an emoji', () => {
   assert.deepEqual(cardOf(null), { emoji: null, about: null })
 })
 
-test('matchesKey is anchored on the project', () => {
-  assert.ok(matchesKey('2026-12-03-action-v0.1.0', 'action', 'v0.1.0'))
-  assert.ok(!matchesKey('2026-12-03-vanity-action-v0.1.0', 'action', 'v0.1.0'))
-  assert.ok(matchesKey('2026-12-03-vanity-action-v0.1.0', 'vanity-action', 'v0.1.0'))
-  assert.ok(!matchesKey('2026-12-03-vanity-action-v0.1.10', 'vanity-action', 'v0.1.0'))
+test('matchesKey takes the key of any day, and the whole key only', () => {
+  assert.ok(matchesKey('2026-12-03-v0.1.0.json', 'v0.1.0'))
+  assert.ok(matchesKey('2026-12-04-v0.1.0.json', 'v0.1.0'))
+  assert.ok(!matchesKey('2026-12-03-v0.1.10.json', 'v0.1.0'))
+  assert.ok(!matchesKey('2026-12-03-v0.1.0.png', 'v0.1.0'))
+  assert.ok(!matchesKey('v0.1.0.json', 'v0.1.0'))
 })
 
 test('toSecond drops fractions and keeps UTC', () => {
@@ -97,26 +98,39 @@ test('gate: registry parsing and decisions', () => {
   assert.ok(!registryOf('{"secret":"x"}').error.includes('secret'))
 })
 
-test('the schema: a release, a milestone and a revival; the wrong ones fail', async () => {
+// common is a hand-written announcement without a release, the kind aside.
+const common = {
+  schema: 1, type: 'changelog', project: { name: 'me', emoji: '👨‍🚀', about: null, url: 'https://kamil.samigullin.info/', kind: 'site' }, repository: 'octopot/kamil.samigullin.info',
+  repository_id: 324823911, tag: null, sha: null, published_at: '2026-12-02T12:00:00Z', slogan: 'Back as a flight log', description: null,
+  links: { release: null, notes: null, page: null }, thumb: null, written_by: 'manual', neighbors: [],
+}
+
+test('the package: a release, a milestone and a revival; the wrong ones fail', async () => {
   const cue = await ensureCue()
   const release = releaseRecord({
     project: 'reminders', emoji: '📅', about: 'About.', kind: 'service', url: null, repository: 'tact-app/reminders', repositoryId: 1,
     tag: 'v0.1.1', sha: 'a'.repeat(40), publishedAt: '2026-12-03T09:12:44Z', slogan: 'Hi', description: null, notesUrl: null, thumb: false,
-    publisher: 'octomation/changelog-action@v0.1.0',
+    writtenBy: 'octomation/changelog-action@v0.2.2',
   })
-  assert.deepEqual(vet(cue, canonical(release), '#Release'), [])
-  const common = { schema: 1, project: { name: 'me', emoji: '👨‍🚀', about: null, kind: 'site', url: 'https://kamil.samigullin.info/' }, repository: 'octopot/kamil.samigullin.info', repository_id: 324823911, published_at: '2026-12-02T12:00:00Z', slogan: 'Back as a flight log', description: null, thumb: null, publisher: 'manual' }
-  assert.deepEqual(vet(cue, JSON.stringify({ ...common, type: 'milestone', milestone: 'redesign', links: { page: null } }), '#Milestone'), [])
-  assert.deepEqual(vet(cue, JSON.stringify({ ...common, type: 'revival', links: { page: null } }), '#Revival'), [])
-  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, type: 'milestone', milestone: 'revived', links: { page: null } }), '#Milestone'), [])
+  assert.deepEqual(vet(cue, canonical(release), '#ChangelogVersion'), [])
+  assert.deepEqual(vet(cue, JSON.stringify({ ...common, kind: 'milestone', milestone: 'redesign' }), '#ChangelogVersion'), [])
+  assert.deepEqual(vet(cue, JSON.stringify({ ...common, kind: 'revival', milestone: null }), '#ChangelogVersion'), [])
+  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, kind: 'milestone', milestone: 'revived' }), '#ChangelogVersion'), [])
   for (const broken of [
     { ...release, slogan: 'Ends with a period.' },
     { ...release, published_at: '2026-12-03T09:12:44.5Z' },
     { ...release, links: { ...release.links, release: 'https://example.com/x' } },
-    { ...release, publisher: 'someone' },
+    { ...release, written_by: 'someone' },
     { ...release, extra: 1 },
     { ...release, project: { ...release.project, emoji: 'abc' } },
-  ]) assert.notDeepEqual(vet(cue, JSON.stringify(broken), '#Release'), [], JSON.stringify(broken).slice(0, 80))
+    { ...release, type: 'release' },
+    { ...release, thumb: 'thumb.png' },
+    { ...release, milestone: 'started' },
+    { ...release, link: { url: 'https://changelog.example.org/' } },
+  ]) assert.notDeepEqual(vet(cue, JSON.stringify(broken), '#ChangelogVersion'), [], JSON.stringify(broken).slice(0, 80))
+  // a record of the previous contract
+  const { written_by: w, neighbors: _, ...old } = release
+  assert.notDeepEqual(vet(cue, JSON.stringify({ ...old, publisher: w }), '#ChangelogVersion'), [])
 })
 
 test('the entry point: usage errors exit 2 and write no outputs', async () => {
@@ -161,18 +175,17 @@ test('the entry point passes the released commit only on a tag, and writes the o
       }
       const code = await main(env, { ...clients(world()), cue, log: () => {}, warn: () => {}, notice: () => {} })
       assert.equal(code, ok ? 0 : 1, ref)
-      if (ok) assert.match(readFileSync(out, 'utf8'), /^decision=publish\nchanged=false\ncommit=\npath=changelog\/2026-12-03-reminders-v0.1.1\/index.json\nproject=reminders\n$/)
+      if (ok) assert.match(readFileSync(out, 'utf8'), /^decision=publish\nchanged=false\ncommit=\npath=history\/reminders\/2026-12-03-v0.1.1.json\nproject=reminders\n$/)
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('the kinds of the action are the kinds of the schema', async () => {
+test('the kinds of the action pass #ChangelogProject of the package', async () => {
   const { KINDS } = await import('../scripts/publish.mjs')
-  const schema = readFileSync(new URL('../schema/changelog.cue', import.meta.url), 'utf8')
-  const kinds = [.../^#Kind: (.+)$/m.exec(schema)[1].matchAll(/"([a-z]+)"/g)].map((m) => m[1])
-  assert.deepEqual(KINDS, kinds)
+  const cue = await ensureCue()
+  for (const kind of KINDS) assert.deepEqual(vet(cue, JSON.stringify({ ...common, kind: 'revival', milestone: null, project: { ...common.project, kind } }), '#ChangelogVersion'), [], kind)
 })
 
 test('front matter: keys the action does not read are skipped, its own are strict', () => {
@@ -196,9 +209,9 @@ test('the schema requires every key, a host in a URL and a plain emoji', async (
   const release = releaseRecord({
     project: 'harness', emoji: '🪢', about: 'Dead simple harness for Claude Code and Codex.', kind: 'cli', url: 'https://harness.octolab.org/',
     repository: 'lifeosm/harness', repositoryId: 1475521890, tag: 'v0.2.3', sha: 'a'.repeat(40), publishedAt: '2026-12-03T09:12:44Z',
-    slogan: 'Hi', description: null, notesUrl: 'https://harness.octolab.org/changelog/v0.2.3/', thumb: true, publisher: 'octomation/changelog-action@v0.1.0',
+    slogan: 'Hi', description: null, notesUrl: 'https://harness.octolab.org/changelog/v0.2.3/', thumb: true, writtenBy: 'octomation/changelog-action@v0.2.2',
   })
-  assert.deepEqual(vet(cue, canonical(release), '#Release'), [])
+  assert.deepEqual(vet(cue, canonical(release), '#ChangelogVersion'), [])
   const without = (path) => {
     const r = structuredClone(release)
     const keys = path.split('.')
@@ -208,6 +221,11 @@ test('the schema requires every key, a host in a URL and a plain emoji', async (
   const broken = {
     'no schema': without('schema'),
     'no type': without('type'),
+    'no kind': without('kind'),
+    'no milestone': without('milestone'),
+    'no links.page': without('links.page'),
+    'no written_by': without('written_by'),
+    'no neighbors': without('neighbors'),
     'no links.release': without('links.release'),
     'no links.notes': without('links.notes'),
     'no thumb': without('thumb'),
@@ -218,12 +236,12 @@ test('the schema requires every key, a host in a URL and a plain emoji', async (
     'the emoji !': { ...release, project: { ...release.project, emoji: '!' } },
     'a keycap emoji': { ...release, project: { ...release.project, emoji: '#️⃣' } },
   }
-  for (const [what, record] of Object.entries(broken)) assert.notDeepEqual(vet(cue, JSON.stringify(record), '#Release'), [], what)
-  const common = { schema: 1, project: { name: 'me', emoji: null, about: null, kind: 'site', url: null }, repository: 'octopot/kamil.samigullin.info', repository_id: 324823911, published_at: '2026-12-02T12:00:00Z', slogan: 'Back', description: null, thumb: null, publisher: 'manual' }
-  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, type: 'milestone', milestone: 'redesign', links: {} }), '#Milestone'), [])
-  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, type: 'revival' }), '#Revival'), [])
+  for (const [what, record] of Object.entries(broken)) assert.notDeepEqual(vet(cue, JSON.stringify(record), '#ChangelogVersion'), [], what)
+  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, kind: 'milestone', milestone: 'redesign', links: {} }), '#ChangelogVersion'), [])
+  const { links: _l, ...noLinks } = common
+  assert.notDeepEqual(vet(cue, JSON.stringify({ ...noLinks, kind: 'revival', milestone: null }), '#ChangelogVersion'), [])
   const { kind: _, ...noKind } = common.project
-  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, project: noKind, type: 'revival', links: { page: null } }), '#Revival'), [])
+  assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, project: noKind, kind: 'revival', milestone: null }), '#ChangelogVersion'), [])
 })
 
 test('plainURL is #URL of the schema, read by the URL parser', async () => {
@@ -235,9 +253,9 @@ test('plainURL is #URL of the schema, read by the URL parser', async () => {
   for (const u of bad) assert.equal(plainURL(u), false, u)
   // the parser refuses what the form takes: the writer is the stricter one
   assert.equal(plainURL('https://999.1.1.1/'), false)
-  const record = (url) => JSON.stringify({ schema: 1, type: 'revival', project: { name: 'me', emoji: null, about: null, url, kind: null }, repository: 'o/r', repository_id: 1, published_at: '2026-12-02T12:00:00Z', slogan: 'Back', description: null, links: { page: null }, thumb: null, publisher: 'manual' })
-  for (const u of ok) assert.deepEqual(vet(cue, record(u), '#Revival'), [], u)
-  for (const u of bad.filter(Boolean)) assert.notDeepEqual(vet(cue, record(u), '#Revival'), [], u)
+  const record = (url) => JSON.stringify({ ...common, kind: 'revival', milestone: null, project: { ...common.project, url } })
+  for (const u of ok) assert.deepEqual(vet(cue, record(u), '#ChangelogVersion'), [], u)
+  for (const u of bad.filter(Boolean)) assert.notDeepEqual(vet(cue, record(u), '#ChangelogVersion'), [], u)
 })
 
 test('card: a keycap is text, not an emoji; a control character drops the text', async () => {
@@ -266,8 +284,8 @@ test('the cards the writers have on GitHub today give records that pass', async 
     const record = releaseRecord({
       project: name, ...card, kind: repo.kind, repository: repo.full_name, repositoryId: repo.id, tag: 'v0.1.2', sha: 'a'.repeat(40),
       publishedAt: '2026-12-04T12:00:00Z', slogan: 'A slogan', description: 'A description.', notesUrl: `${repo.homepage}changelog/v0.1.2/`, thumb: true,
-      publisher: 'octomation/changelog-action@v0.1.2',
+      writtenBy: 'octomation/changelog-action@v0.1.2',
     })
-    assert.deepEqual(vet(cue, canonical(record), '#Release'), [], repo.full_name)
+    assert.deepEqual(vet(cue, canonical(record), '#ChangelogVersion'), [], repo.full_name)
   }
 })

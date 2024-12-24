@@ -1,11 +1,14 @@
-// The record of a release and its place in a changelog repository:
-// changelog/<date>-<project>-<tag>/index.json, with thumb.png next to it.
-// schema/changelog.cue is the contract; this file only writes it.
+// The announcement of a release and its place in a changelog repository:
+// history/<project>/<day>-<key>.json, with its picture <day>-<key>.png next
+// to it. #ChangelogVersion of schema/hugs/ is the contract; this file only
+// writes it.
 
-export const ROOT = 'changelog'
-export const RECORD_FILE = 'index.json'
-export const PICTURE_FILE = 'thumb.png'
-export const SCHEMA_VERSION = 1
+import { CONTRACT } from './schema.mjs'
+
+export const ROOT = 'history'
+export const RECORD_EXT = '.json'
+export const PICTURE_EXT = '.png'
+export const TYPE = 'changelog'
 
 export const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 export const STABLE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
@@ -27,8 +30,8 @@ export function plainURL(s) {
   }
 }
 
-// dayOf is the UTC day of a timestamp: the date in the path.
-export const dayOf = (publishedAt) => publishedAt.slice(0, 10)
+// dayOf is the UTC day of a timestamp: the day in the file name.
+export const dayOf = (publishedAt) => String(publishedAt).slice(0, 10)
 
 // toSecond drops fractions: the schema keeps timestamps to the second in UTC.
 export function toSecond(timestamp) {
@@ -37,45 +40,60 @@ export function toSecond(timestamp) {
   return t.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-export const recordDir = (date, project, key) => `${ROOT}/${date}-${project}-${key}`
+// keyOf is the key of an announcement in its file name: the tag of a
+// release, the milestone, or "revived".
+export const keyOf = (record) => (record.kind === 'release' ? record.tag : record.kind === 'milestone' ? record.milestone : 'revived')
 
-// matchesKey tells whether a directory under changelog/ holds the record of
-// a project and key on any day. Anchored: project "action" never matches
-// "…-vanity-action-v0.1.0".
-export function matchesKey(dir, project, key) {
-  const m = /^(\d{4}-\d{2}-\d{2})-(.+)$/.exec(dir)
-  return Boolean(m) && m[2] === `${project}-${key}`
+// stemOf is the file name of an announcement without its extension,
+// <day>-<key>; the announcement and its picture share it.
+export const stemOf = (day, key) => `${day}-${key}`
+
+// recordPath and picturePath are the files of an announcement under the
+// root of a changelog repository.
+export const recordPath = (project, stem) => `${ROOT}/${project}/${stem}${RECORD_EXT}`
+export const picturePath = (project, stem) => `${ROOT}/${project}/${stem}${PICTURE_EXT}`
+
+// matchesKey tells whether a file of history/<project>/ holds the
+// announcement of a key on any day.
+export function matchesKey(file, key) {
+  const m = /^(\d{4}-\d{2}-\d{2})-(.+)\.json$/.exec(file)
+  return Boolean(m) && m[2] === key
 }
 
 // kindOf guesses the kind of a project from its repository name.
 export const kindOf = (repositoryName) => (/-action$/.test(repositoryName) ? 'action' : null)
 
-// releaseRecord builds the record of a release, every key in the order of the
-// schema and every absent value null.
+// releaseRecord builds the announcement of a release, every key in the order
+// of the schema and every absent value null.
 export function releaseRecord(r) {
+  const stem = stemOf(dayOf(r.publishedAt), r.tag)
   return {
-    schema: SCHEMA_VERSION,
-    type: 'release',
+    schema: CONTRACT,
+    type: TYPE,
+    kind: 'release',
     project: {
       name: r.project,
       emoji: r.emoji ?? null,
       about: r.about ?? null,
-      kind: r.kind ?? null,
       url: r.url ?? null,
+      kind: r.kind ?? null,
     },
     repository: r.repository,
     repository_id: r.repositoryId,
     tag: r.tag,
     sha: r.sha,
+    milestone: null,
     published_at: r.publishedAt,
     slogan: r.slogan,
     description: r.description ?? null,
     links: {
       release: `https://github.com/${r.repository}/releases/tag/${r.tag}`,
       notes: r.notesUrl ?? null,
+      page: null,
     },
-    thumb: r.thumb ? PICTURE_FILE : null,
-    publisher: r.publisher,
+    thumb: r.thumb ? `${stem}${PICTURE_EXT}` : null,
+    written_by: r.writtenBy,
+    neighbors: r.neighbors ?? [],
   }
 }
 

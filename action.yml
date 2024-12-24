@@ -1,14 +1,15 @@
 name: Changelog announcement
 description: >-
   Publishes the announcement of a stable release to a changelog repository:
-  one record changelog/<date>-<project>-<tag>/index.json, with the release's
-  picture next to it, built from the project at the tag (the slogan from the
-  heading of the release note, its description, the card from the
-  repository's description on GitHub), checked against the action's schema
-  and committed once the changelog repository admits the project. Run it from
-  the release workflow after the release is published; command check runs the
-  same on the note and the picture of the workspace before the release exists,
-  and command link gives the hubs the note of the release and its slogan.
+  one file history/<project>/<day>-<tag>.json, with the release's picture
+  next to it, built from the project at the tag (the slogan from the heading
+  of the release note, its description, the card from the repository's
+  description on GitHub) and the links of the other channels of the release,
+  checked against the contract of Hugs and committed once the changelog
+  repository admits the project. Run it from the release workflow after the
+  release is published; command check runs the same on the note and the
+  picture of the workspace before the release exists, and command link gives
+  the other channels of the release the link of the changelog.
 author: OctoLab
 
 branding:
@@ -21,18 +22,22 @@ inputs:
       publish announces a published release; check builds the record a
       release would get from the note and the picture of the workspace and
       checks it, before the release exists, with no changelog repository;
-      link prints the link of the release for the hubs, the note on the
-      project's site and its slogan, from a checkout of the tag.
+      link prints the link of the changelog channel for the other channels of
+      the release (#ChangelogRef): the changelog repository, the project's
+      name there, the tag, the note on the project's site and its slogan,
+      from a checkout of the tag.
     required: false
     default: publish
   token:
     description: >-
       Token with contents write access to the changelog repository; it also
-      reads the organization variable PUB_CHANGELOG that admits projects to it.
-      Needed by publish.
+      reads its hugs.json and the organization variable PUB_CHANGELOG that
+      admits projects to it. Needed by publish.
     required: false
   catalog-repository:
-    description: The changelog repository to publish into, owner/name. Needed by publish.
+    description: >-
+      The changelog repository to publish into, owner/name: a showcase whose
+      hugs.json has type changelog. Needed by publish and link.
     required: false
   project:
     description: >-
@@ -67,7 +72,15 @@ inputs:
   notes-url:
     description: >-
       Where the project's own site shows the release note, https; {tag}
-      stands for the tag. link gives no link without it.
+      stands for the tag. Without it links.notes of the announcement and
+      notes of the link are null.
+    required: false
+  links:
+    description: >-
+      The links of the other channels of the release, a JSON array as the
+      jobs link of cd.hub.yml collect it, each a link of the contract of
+      Hugs; publish keeps them as neighbors, less a link to the changelog
+      repository itself. Empty for none.
     required: false
   link-file:
     description: >-
@@ -93,9 +106,9 @@ outputs:
   changed:
     description: Whether this run wrote a commit; false for check and link.
   commit:
-    description: A commit of the changelog repository that holds the record, the head of main when it was there already; empty in a dry run or a skip.
+    description: A commit of the changelog repository that holds the announcement, the head of main when it was there already; empty in a dry run or a skip.
   path:
-    description: The path of the record in the changelog repository.
+    description: The path of the announcement in the changelog repository.
   project:
     description: The project's name in the changelog repository.
   title:
@@ -106,8 +119,8 @@ outputs:
       GitHub release; check only.
   link:
     description: >-
-      The link of the release for the hubs, one JSON object {url, slogan};
-      empty when there is none. link only.
+      The link of the changelog channel, one JSON object {type, showcase,
+      name, tag, notes, slogan}; empty when there is none. link only.
 
 runs:
   using: node24

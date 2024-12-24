@@ -2,22 +2,28 @@
 //
 //   changelog-action check [--root DIR] [--gate required]
 //
-// checks the records under DIR/changelog/ (DIR is the current directory by
-// default) as scripts/check.mjs says, with the cue of the pinned version: the
-// one on PATH, or one downloaded and checked by its sha256. With
-// PUB_CHANGELOG in the environment every record that is not "manual" must be
-// admitted; without it the admission is not checked, unless --gate required
-// makes that a failure, as it should be in the changelog repository's CI.
+// checks the announcements under DIR/history/ (DIR is the current directory
+// by default) as scripts/check.mjs says, with the cue of the pinned version:
+// the one on PATH, or one downloaded and checked by its sha256. With
+// PUB_CHANGELOG in the environment every announcement that is not "manual"
+// must be admitted; without it the admission is not checked, unless --gate
+// required makes that a failure, as it should be in the changelog
+// repository's CI.
 //
-// For a project that publishes into the hubs:
+// For a project that publishes into the showcases of Hugs:
 //
-//   changelog-action connect [--root DIR] [--notes-url URL] [--note PATH] [--pin SHA]
+//   changelog-action connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME]
+//                            [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
 //
-// writes the region of the changelog, the step that gives the hubs the link
-// of the release, into DIR/.github/workflows/cd.hub.yml, from the shared
-// skeleton when there is none (scripts/connect.mjs). The step pins the
+// writes the region of the changelog, the step that gives the other channels
+// the link of the release, into DIR/.github/workflows/cd.hub.yml, from the
+// shared skeleton when there is none (scripts/connect.mjs). The step pins the
 // commit of this version's tag, read with git ls-remote; --pin SHA names the
-// commit instead. Without the network it takes the tag and says so.
+// commit instead. Without the network it takes the tag and says so. --channel
+// names the channel, changelog by default: the region hub:link:<channel> and
+// the file .hub-links/<channel>.json, so that one project links two
+// changelog repositories. It also brings the step of the job links that
+// collects the links to the one of the skeleton.
 //
 // Exit codes: 0 the records pass or the region is in place, 1 a problem was
 // found or cue is not available, 2 usage or a file connect will not change.
@@ -31,11 +37,11 @@ import { UsageError } from './errors.mjs'
 import { VARIABLE } from './gate.mjs'
 
 const USAGE = `usage: changelog-action check [--root DIR] [--gate required]
-       changelog-action connect [--root DIR] [--notes-url URL] [--note PATH] [--pin SHA]`
+       changelog-action connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]`
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
-const FLAGS = { check: ['--root', '--gate'], connect: ['--root', '--notes-url', '--note', '--pin'] }
+const FLAGS = { check: ['--root', '--gate'], connect: ['--root', '--channel', '--catalog-repository', '--project', '--notes-url', '--note', '--pin'] }
 
 export function parse(args) {
   const [command, ...rest] = args
@@ -49,6 +55,9 @@ export function parse(args) {
     if (!FLAGS[command].includes(flag) || !value) return { error: `unexpected ${arg}${eq < 0 && value !== undefined ? ` ${value}` : ''}` }
     if (flag === '--root') opts.root = value
     else if (flag === '--gate' && value === 'required') opts.gate = 'required'
+    else if (flag === '--channel') opts.channel = value
+    else if (flag === '--catalog-repository') opts.catalog = value
+    else if (flag === '--project') opts.project = value
     else if (flag === '--notes-url') opts.notesUrl = value
     else if (flag === '--note') opts.note = value
     else if (flag === '--pin') opts.pin = value
@@ -89,6 +98,6 @@ export async function cli(args, { env = process.env, out = console.log, err = co
     return 1
   }
   out(`changelog: ${result.records} records, ${result.projects} projects`)
-  if (result.unchecked) err(`changelog: ${result.unchecked} record(s) published by a workflow not checked against ${VARIABLE}, which is not set here`)
+  if (result.unchecked) err(`changelog: ${result.unchecked} record(s) written by a workflow not checked against ${VARIABLE}, which is not set here`)
   return 0
 }

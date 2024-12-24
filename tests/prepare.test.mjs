@@ -62,7 +62,10 @@ test('check gives the title and the body file without a token or a release', asy
     assert.equal(readFileSync(m[1], 'utf8'), 'The body is not announced.\n')
     // the record it checked is logged, as publish logs it, with the commit of the tag
     assert.match(r.logs.join('\n'), /"sha": "f{40}"/)
-    assert.match(r.logs.join('\n'), /"publisher": "octomation\/changelog-action@v\d+\.\d+\.\d+"/)
+    assert.match(r.logs.join('\n'), /"written_by": "octomation\/changelog-action@v\d+\.\d+\.\d+"/)
+    assert.match(r.logs.join('\n'), /"type": "changelog",\n {2}"kind": "release"/)
+    assert.match(r.logs.join('\n'), /"thumb": "\d{4}-\d{2}-\d{2}-v0\.1\.1\.png"/)
+    assert.match(r.logs.join('\n'), /"neighbors": \[\]/)
   } finally {
     r.cleanup()
   }

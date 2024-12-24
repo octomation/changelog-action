@@ -1,19 +1,22 @@
-// Publishes the announcement of a release: one record
-// changelog/<date>-<project>-<tag>/index.json, with thumb.png next to it, in
-// one GitHub-signed commit on main of the changelog repository. The record is
-// built from the project at the tag and checked against schema/changelog.cue
-// before anything is written. No clone, no branch. See README.md.
+// Publishes the announcement of a release: one file
+// history/<project>/<day>-<tag>.json, with its picture <day>-<tag>.png next to
+// it, in one GitHub-signed commit on main of the changelog repository. The
+// announcement is built from the project at the tag, with the links of its
+// neighbours, and checked against #ChangelogVersion of schema/hugs/ before
+// anything is written; the changelog repository must be a showcase of type
+// changelog that accepts the contract. No clone, no branch. See README.md.
 
-import { placeProblems } from './check.mjs'
+import { placeOf, placeProblems } from './check.mjs'
 import { ensureCue } from './cue.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { admitted } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
+import { neighborsOf } from './neighbors.mjs'
 import { cardOf, checkPicture, readNote } from './note.mjs'
 import {
-  canonical, dayOf, kindOf, matchesKey, NAME, PICTURE_FILE, plainURL, PRERELEASE, RECORD_FILE, recordDir, releaseRecord, ROOT, STABLE, toSecond,
+  canonical, kindOf, matchesKey, NAME, picturePath, plainURL, PRERELEASE, RECORD_EXT, recordPath, releaseRecord, ROOT, STABLE, toSecond, TYPE,
 } from './record.mjs'
-import { vet } from './schema.mjs'
+import { CONTRACT, VERSION_DEFINITION, vet } from './schema.mjs'
 
 export const ATTEMPTS = 5
 export const KINDS = ['cli', 'app', 'action', 'service', 'library', 'research', 'catalog', 'template', 'site']
@@ -88,23 +91,62 @@ async function headOf(rest, catalog) {
   return ref.object.sha
 }
 
-// recordDirs lists the directories under changelog/ at a commit.
-async function recordDirs(rest, catalog, head) {
+export const SHOWCASE_FILE = 'hugs.json'
+const TYPES = ['install', 'brew', 'vanity', 'skills', 'changelog']
+
+// showcaseProblem reads hugs.json of the changelog repository at a commit and
+// tells why the action may not write into it, or null: the file is missing,
+// its type is not changelog, or it accepts an older contract than the one
+// the action writes. The messages are fixed strings: the repository may be
+// private.
+export async function showcaseProblem(rest, catalog, head) {
+  let bytes
+  try {
+    bytes = await fileAt(rest, catalog, SHOWCASE_FILE, head)
+  } catch (err) {
+    return `${catalog}: ${SHOWCASE_FILE} could not be read (${Number(err?.status) || 'no response'}); run the job again`
+  }
+  if (bytes === null) return `${catalog} has no ${SHOWCASE_FILE}: it is not a showcase of the Hugs contract; its owner adds ${SHOWCASE_FILE} of type ${TYPE} first`
+  if (bytes === DIRECTORY) return `${catalog}: ${SHOWCASE_FILE} is not a file; the owner has to look at it`
+  let config
+  try {
+    config = JSON.parse(bytes.toString('utf8'))
+  } catch {
+    return `${catalog}: ${SHOWCASE_FILE} is not JSON; the owner has to look at it`
+  }
+  if (config?.type !== TYPE) {
+    const type = TYPES.includes(config?.type) ? `of type ${config.type}` : 'of no known type'
+    return `${catalog} is a showcase ${type}, not ${TYPE}; set catalog-repository to a changelog repository`
+  }
+  if (!Number.isSafeInteger(config.schema) || config.schema < CONTRACT) {
+    if (!Number.isSafeInteger(config.schema)) return `${catalog}: the schema of ${SHOWCASE_FILE} is not a contract number; the owner has to look at it`
+    return `${catalog} accepts contract ${config.schema}, older than contract ${CONTRACT} this action writes; the changelog repository moves to a version of Hugs that reads contract ${CONTRACT} first`
+  }
+  return null
+}
+
+// projectFiles lists the files of history/<project>/ at a commit.
+async function projectFiles(rest, catalog, head, project) {
   const commit = await rest('GET', `/repos/${catalog}/git/commits/${head}`)
   if (!commit) refuse(`${catalog}: commit ${head} not found`)
   const tree = await rest('GET', `/repos/${catalog}/git/trees/${commit.tree.sha}`)
   const root = (tree?.tree ?? []).find((e) => e.path === ROOT)
   if (!root) return []
   if (root.type !== 'tree') refuse(`${catalog}: ${ROOT} is not a directory; the owner has to look at it`)
-  const dirs = await rest('GET', `/repos/${catalog}/git/trees/${root.sha}`)
-  if (dirs?.truncated) refuse(`${catalog}: ${ROOT}/ is too large to list; the owner has to look at it`)
-  return (dirs?.tree ?? []).filter((e) => e.type === 'tree').map((e) => e.path)
+  const projects = await rest('GET', `/repos/${catalog}/git/trees/${root.sha}`)
+  if (projects?.truncated) refuse(`${catalog}: ${ROOT}/ is too large to list; the owner has to look at it`)
+  const dir = (projects?.tree ?? []).find((e) => e.path === project)
+  if (!dir) return []
+  if (dir.type !== 'tree') refuse(`${catalog}: ${ROOT}/${project} is not a directory; the owner has to look at it`)
+  const files = await rest('GET', `/repos/${catalog}/git/trees/${dir.sha}`)
+  if (files?.truncated) refuse(`${catalog}: ${ROOT}/${project}/ is too large to list; the owner has to look at it`)
+  return (files?.tree ?? []).filter((e) => e.type === 'blob').map((e) => e.path).sort()
 }
 
-// readRecord reads and parses changelog/<dir>/index.json at a commit: the
+// readRecord reads and parses history/<project>/<file> at a commit: the
 // bytes and the record, or a null record when it is missing or not JSON.
-async function readRecord(rest, catalog, dir, head) {
-  const bytes = await fileAt(rest, catalog, `${ROOT}/${dir}/${RECORD_FILE}`, head)
+async function readRecord(rest, catalog, project, file, head) {
+  const bytes = await fileAt(rest, catalog, `${ROOT}/${project}/${file}`, head)
   if (!bytes || bytes === DIRECTORY) return { bytes: null, record: null }
   try {
     return { bytes, record: JSON.parse(bytes.toString('utf8')) }
@@ -113,25 +155,19 @@ async function readRecord(rest, catalog, dir, head) {
   }
 }
 
-// named tells whether a directory may hold a record of the project,
-// <day>-<project>-<key>: a longer name ("reminders-web") matches too, so the
-// record itself decides.
-const named = (dir, project) => /^\d{4}-\d{2}-\d{2}-/.test(dir) && dir.slice(11).startsWith(`${project}-`)
-
 // nameHolder finds the repository that holds a project's name in the
-// changelog repository: the repository_id of the first record, of any type and
-// by any publisher, whose project.name is the project; null when none has it.
-// It reads only the directories named for the project. Some of them are
-// another project's ("reminders-web" for "reminders"), so a failed read
-// refuses with a fixed message: the path of a record of a private changelog
-// repository never reaches the public log.
-async function nameHolder(rest, catalog, head, dirs, project) {
-  for (const dir of dirs.filter((d) => named(d, project))) {
+// changelog repository: the repository_id of the first announcement under
+// history/<project>/, of any kind and by any writer, whose project.name is
+// the project; null when none has it. A failed read refuses with a fixed
+// message: nothing of a private changelog repository reaches the public log
+// but the decision.
+async function nameHolder(rest, catalog, head, files, project) {
+  for (const file of files.filter((f) => f.endsWith(RECORD_EXT))) {
     let record
     try {
-      ;({ record } = await readRecord(rest, catalog, dir, head))
+      ;({ record } = await readRecord(rest, catalog, project, file, head))
     } catch (err) {
-      refuse(`${catalog}: the records of the name ${project} could not be read (${Number(err?.status) || 'no response'}); run the job again`)
+      refuse(`${catalog}: the announcements of the name ${project} could not be read (${Number(err?.status) || 'no response'}); run the job again`)
     }
     if (record?.project?.name === project) return record.repository_id
   }
@@ -206,15 +242,16 @@ export async function build(opts, deps = {}) {
     description,
     notesUrl,
     thumb: Boolean(thumb),
-    publisher: opts.publisher,
+    writtenBy: opts.writtenBy,
+    neighbors: opts.neighbors,
   })
   return { record, bytes: Buffer.from(canonical(record)), thumb }
 }
 
 // publish runs one publication. opts: token, githubToken, catalog, project,
 // sourceTag, sourceSha, callerRepository, repositoryId, note, thumb, kind,
-// notesUrl, publisher, dryRun. deps replace the API clients, cue, logging and
-// waiting in tests.
+// notesUrl, links (the text of the input), writtenBy, dryRun. deps replace
+// the API clients, cue, logging and waiting in tests.
 export async function publish(opts, deps = {}) {
   const log = deps.log || console.log
   const esc = (m) => String(m).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
@@ -239,65 +276,75 @@ export async function publish(opts, deps = {}) {
   if (!STABLE.test(tag || '')) throw new UsageError(`tag ${tag}: release tags look like vX.Y.Z`)
   if (opts.kind && !KINDS.includes(opts.kind)) throw new UsageError(`kind ${opts.kind} is not one of ${KINDS.join(', ')}`)
 
+  // the neighbours first: a broken input stops the run before any call
+  // cue is fetched once, and only when something needs it
+  let cueBin = deps.cue
+  const cueOf = async () => (cueBin ??= await ensureCue())
+  const { neighbors, dropped } = await neighborsOf(opts.links, { catalog, cue: cueOf, check: deps.vet || vet })
+  for (const d of dropped) notice(`links: the link of type ${d.type} to ${d.showcase} is the changelog repository itself; the announcement goes without it`)
+
   // the changelog repository may be private: its client keeps response
   // bodies out of errors, which reach the public log
   const cat = deps.catalogClient || client(opts.token, { opaque: true })
   const src = deps.sourceClient || client(opts.githubToken)
-  const built = await build({ ...opts, project }, { ...deps, sourceClient: src, warn })
+  const built = await build({ ...opts, project, neighbors }, { ...deps, sourceClient: src, warn })
   if (built.skip) {
     notice(built.skip)
     return done('skip')
   }
   const { record, bytes, thumb } = built
 
-  // the record against the schema and the rules of check, before anything is
-  // written: what the changelog repository checks, the action checks first
-  const name = recordDir(dayOf(record.published_at), project, tag).slice(ROOT.length + 1)
-  const placed = placeProblems(name, record, thumb ? [RECORD_FILE, PICTURE_FILE] : [RECORD_FILE], thumb)
-  if (placed.length) refuse(`the record does not pass the check of a changelog repository: ${placed.join('; ')}`)
-  const cue = deps.cue || (await ensureCue())
-  const problems = (deps.vet || vet)(cue, bytes.toString('utf8'), '#Release')
-  if (problems.length) refuse(`the record does not pass schema/changelog.cue:\n${problems.join('\n')}`)
+  // the announcement against the package and the rules of check, before
+  // anything is written: what the changelog repository checks, the action
+  // checks first
+  const { stem } = placeOf(record)
+  const placed = placeProblems(project, stem, record, thumb)
+  if (placed.length) refuse(`the announcement does not pass the check of a changelog repository: ${placed.join('; ')}`)
+  const problems = (deps.vet || vet)(await cueOf(), bytes.toString('utf8'), VERSION_DEFINITION)
+  if (problems.length) refuse(`the announcement does not pass ${VERSION_DEFINITION} of schema/hugs/:\n${problems.join('\n')}`)
 
-  const dir = `${ROOT}/${name}`
-  const recordPath = `${dir}/${RECORD_FILE}`
-  log(`${caller} ${tag} → ${catalog} ${recordPath}:\n${bytes.toString('utf8').trimEnd()}`)
-  if (thumb) log(`${dir}/${PICTURE_FILE}: ${thumb.length} bytes`)
+  const path = recordPath(project, stem)
+  const picture = picturePath(project, stem)
+  log(`${caller} ${tag} → ${catalog} ${path}:\n${bytes.toString('utf8').trimEnd()}`)
+  if (thumb) log(`${picture}: ${thumb.length} bytes`)
 
-  // every attempt decides again at the head the commit goes on: the gate,
-  // the holder of the name, the record of the tag
+  // every attempt decides again at the head the commit goes on: the
+  // showcase, the gate, the holder of the name, the announcement of the tag
   for (let attempt = 1; ; attempt++) {
     const head = await headOf(cat.rest, catalog)
+
+    const showcase = await showcaseProblem(cat.rest, catalog, head)
+    if (showcase) refuse(showcase)
 
     const gate = await admitted({ rest: cat.rest, catalog, project, repository: caller, repositoryId: record.repository_id })
     if (gate.status !== 'admitted') refuse(gate.reason)
     log(`${catalog} admits ${project} from ${caller}`)
 
-    const dirs = await recordDirs(cat.rest, catalog, head)
-    const holder = await nameHolder(cat.rest, catalog, head, dirs, project)
+    const files = await projectFiles(cat.rest, catalog, head, project)
+    const holder = await nameHolder(cat.rest, catalog, head, files, project)
     if (holder !== null && holder !== record.repository_id) {
-      refuse(`${catalog} holds records of ${project} from another repository, not ${caller}; a name in a changelog belongs to one repository for good: set the project input to another name`)
+      refuse(`${catalog} holds announcements of ${project} from another repository, not ${caller}; a name in a changelog belongs to one repository for good: set the project input to another name`)
     }
 
-    const same = dirs.filter((d) => matchesKey(d, project, tag))
-    if (same.length > 1) refuse(`${catalog} holds ${same.length} records of ${project} ${tag}; the owner has to look at it`)
+    const same = files.filter((f) => matchesKey(f, tag))
+    if (same.length > 1) refuse(`${catalog} holds ${same.length} announcements of ${project} ${tag}; the owner has to look at it`)
     if (same.length === 1) {
-      const path = `${ROOT}/${same[0]}/${RECORD_FILE}`
-      const { bytes: current, record: held } = await readRecord(cat.rest, catalog, same[0], head)
-      if (!held || !Number.isSafeInteger(held.repository_id) || typeof held.sha !== 'string') {
-        refuse(`${catalog}: ${ROOT}/${same[0]} has no readable ${RECORD_FILE}; the owner has to look at it`)
+      const held = `${ROOT}/${project}/${same[0]}`
+      const { bytes: current, record: was } = await readRecord(cat.rest, catalog, project, same[0], head)
+      if (!was || !Number.isSafeInteger(was.repository_id) || typeof was.sha !== 'string') {
+        refuse(`${catalog}: ${held} is not a readable announcement; the owner has to look at it`)
       }
-      if (held.repository_id !== record.repository_id || held.sha !== record.sha) {
-        refuse(`${catalog} already announces ${project} ${tag} in ${ROOT}/${same[0]}, from another release; the record is frozen, the owner edits it by hand`)
+      if (was.repository_id !== record.repository_id || was.sha !== record.sha) {
+        refuse(`${catalog} already announces ${project} ${tag} in ${held}, from another release; the announcement is frozen, the owner edits it by hand`)
       }
-      if (!current.equals(bytes)) warn(`${path} differs from this run's record; it stays as it is`)
+      if (!current.equals(bytes)) warn(`${held} differs from this run's announcement; it stays as it is`)
       notice(`${catalog} already announces ${project} ${tag}`)
-      return done('unchanged', { path, commit: head })
+      return done('unchanged', { path: held, commit: head })
     }
-    if (opts.dryRun) return done('publish', { path: recordPath })
+    if (opts.dryRun) return done('publish', { path })
 
-    const additions = [{ path: recordPath, contents: bytes.toString('base64') }]
-    if (thumb) additions.push({ path: `${dir}/${PICTURE_FILE}`, contents: thumb.toString('base64') })
+    const additions = [{ path, contents: bytes.toString('base64') }]
+    if (thumb) additions.push({ path: picture, contents: thumb.toString('base64') })
     let created
     try {
       const data = await cat.graphql(CREATE_COMMIT, {
@@ -305,7 +352,7 @@ export async function publish(opts, deps = {}) {
           branch: { repositoryNameWithOwner: catalog, branchName: 'main' },
           message: {
             headline: `chore(changelog): announce ${project} ${tag}`,
-            body: [record.slogan, '', `Source: ${record.repository}@${record.sha}`, `Publisher: ${opts.publisher}`].join('\n'),
+            body: [record.slogan, '', `Source: ${record.repository}@${record.sha}`, `Written-by: ${opts.writtenBy}`].join('\n'),
           },
           expectedHeadOid: head,
           fileChanges: { additions },
@@ -319,7 +366,7 @@ export async function publish(opts, deps = {}) {
       await wait(backoff(attempt))
       continue
     }
-    log(`published ${recordPath} in ${created.oid}`)
-    return done('publish', { changed: true, path: recordPath, commit: created.oid })
+    log(`published ${path} in ${created.oid}`)
+    return done('publish', { changed: true, path, commit: created.oid })
   }
 }

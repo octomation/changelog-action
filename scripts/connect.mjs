@@ -1,7 +1,7 @@
 // changelog-action connect: the region of the changelog in the publisher's
-// .github/workflows/cd.hub.yml, the step that gives the hubs the link of the
-// release (command link). The hub actions' skills write the file and their
-// own regions; this writes only
+// .github/workflows/cd.hub.yml, the step that gives the other channels of the
+// release the link of the changelog (command link), #ChangelogRef. The hub
+// actions' skills write the file and their own regions; this writes only
 //
 //       # hub:link:changelog v1
 //       - name: Link changelog
@@ -17,13 +17,15 @@
 // skeleton of cd.hub.yml with the region, as a hub action's skill would.
 // The step pins the action by the commit of the tag of this version, read
 // with git ls-remote at every run, as the hub actions' skills pin theirs.
+// The changelog repository of the link is named by whoever connects: the
+// region keeps it, and connect never guesses it.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { UsageError } from './errors.mjs'
-import { plainURL } from './record.mjs'
+import { NAME, plainURL } from './record.mjs'
 
 export const CHANNEL = 'changelog'
 export const REGION_VERSION = 1
@@ -82,15 +84,126 @@ jobs:
           persist-credentials: false
       # hub:links begin
       # hub:links end
-      - id: merge
-        name: Merge the links
+      - name: Merge the links
+        id: merge
         run: |
-          mkdir -p .hub-links
-          links=$(jq -cn 'reduce inputs as $l ({}; . + {(input_filename | split("/")[-1] | rtrimstr(".json")): $l})' .hub-links/*.json 2>/dev/null || echo '{}')
-          echo "links=$links" >> "$GITHUB_OUTPUT"
+          shopt -s nullglob
+          files=(.hub-links/*.json)
+          links='[]'
+          if ((\${#files[@]})); then links="$(jq -c -s '.' "\${files[@]}")"; fi
+          echo "links=\${links}" >> "\${GITHUB_OUTPUT}"
   # hub:publish begin
   # hub:publish end
 `
+
+// MERGE is the step of the job links that collects the files of the channels
+// into one JSON array, the input links of every publication: no file is [],
+// a broken file fails the step. The same text in every action of the line;
+// its lines without the indent of the step.
+export const MERGE = [
+  '- name: Merge the links',
+  '  id: merge',
+  '  run: |',
+  '    shopt -s nullglob',
+  '    files=(.hub-links/*.json)',
+  "    links='[]'",
+  '    if ((${#files[@]})); then links="$(jq -c -s \'.\' "${files[@]}")"; fi',
+  '    echo "links=${links}" >> "${GITHUB_OUTPUT}"',
+]
+
+// PREVIOUS_MERGE is the step of the earlier skeleton, also marked
+// hub:cd.hub v1: it collects an object by channel name, which publish now
+// refuses. connect replaces it with MERGE.
+export const PREVIOUS_MERGE = [
+  '- id: merge',
+  '  name: Merge the links',
+  '  run: |',
+  '    mkdir -p .hub-links',
+  `    links=$(jq -cn 'reduce inputs as $l ({}; . + {(input_filename | split("/")[-1] | rtrimstr(".json")): $l})' .hub-links/*.json 2>/dev/null || echo '{}')`,
+  '    echo "links=$links" >> "$GITHUB_OUTPUT"',
+]
+
+const indentOf = (line) => line.search(/\S/)
+
+// jobs lists the jobs of a workflow: { name, from, to } with line indexes,
+// to exclusive.
+// A comment or a blank line belongs to no job; a key may carry a comment.
+const quiet = (line) => !line.trim() || /^\s*#/.test(line)
+const JOBS = /^jobs:\s*(#.*)?$/
+const JOB = /^ {2}([A-Za-z0-9_-]+):\s*(#.*)?$/
+
+function jobs(lines) {
+  const start = lines.findIndex((l) => JOBS.test(l))
+  if (start < 0) return []
+  const list = []
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i++) {
+    const l = lines[i]
+    if (quiet(l)) continue
+    if (indentOf(l) === 0) {
+      end = i
+      break
+    }
+    const m = JOB.exec(l)
+    if (m) {
+      if (list.length) list.at(-1).to = i
+      list.push({ name: m[1], from: i, to: lines.length })
+    }
+  }
+  if (list.length) list.at(-1).to = end
+  return list
+}
+
+// jobsLine is the line of jobs:, counted from 1, or null.
+const jobsLine = (lines) => {
+  const i = lines.findIndex((l) => JOBS.test(l))
+  return i < 0 ? null : i + 1
+}
+
+// mergeStep finds the step that collects the links in the job links:
+// { from, to, depth, text } (to exclusive, text without the indent of the
+// step), or { error } naming the line.
+export function mergeStep(lines) {
+  const job = jobs(lines).find((j) => j.name === 'links')
+  if (!job) {
+    const at = jobsLine(lines)
+    return { error: at ? `line ${at}: jobs has no job links` : 'no jobs: and no job links' }
+  }
+  for (let i = job.from + 1; i < job.to; i++) {
+    if (!/^\s*(- )?(id:\s*merge|name:\s*Merge the links)\s*$/.test(lines[i])) continue
+    let dash = i
+    while (dash > job.from && !/^\s*- /.test(lines[dash])) dash--
+    if (dash === job.from) return { error: `line ${i + 1}: the step that collects the links is not a step` }
+    const depth = indentOf(lines[dash])
+    let end = dash + 1
+    while (end < job.to && (quiet(lines[end]) || indentOf(lines[end]) > depth)) end++
+    while (end > dash + 1 && quiet(lines[end - 1])) end--
+    return { from: dash, to: end, depth, text: lines.slice(dash, end).map((l) => l.slice(depth)) }
+  }
+  return { error: `line ${job.from + 1}: the job links has no step Merge the links (id merge)` }
+}
+
+// fixMerge brings the step that collects the links to MERGE in place:
+// { changed, before?, after? }, or a UsageError for a step of another form.
+export function fixMerge(lines) {
+  const step = mergeStep(lines)
+  if (step.error) throw new UsageError(`${WORKFLOW}: ${step.error}; nothing was changed`)
+  const same = (a, b) => a.length === b.length && a.every((l, i) => l === b[i])
+  if (same(step.text, MERGE)) return { changed: false }
+  if (!same(step.text, PREVIOUS_MERGE)) {
+    throw new UsageError(`${WORKFLOW}: line ${step.from + 1}: the step Merge the links is not one connect knows; make it the step of the skeleton, which collects the links into one JSON array. Nothing was changed`)
+  }
+  const pad = ' '.repeat(step.depth)
+  const after = MERGE.map((l) => pad + l)
+  const before = lines.splice(step.from, step.to - step.from, ...after)
+  return { changed: true, before, after }
+}
+
+const MERGED = 'the step Merge the links of the job links replaced: it collects the links into one JSON array, which publish takes'
+
+// RESERVED are the names a changelog channel cannot take: the jobs of the
+// skeleton and the other types of the line.
+export const RESERVED = ['tag', 'links', 'install', 'brew', 'vanity', 'skills']
 
 const OPEN = /^\s*# hub:link:([a-z0-9-]+) v(\d+)\s*$/
 const CLOSE = /^\s*# \/hub:link:([a-z0-9-]+)\s*$/
@@ -104,19 +217,21 @@ export const scalar = (v) =>
   v.includes('/') && /^[A-Za-z0-9._/][A-Za-z0-9._/{}:?=&%+,;~@!$()*#-]*$/.test(v) && !/: |:$| #/.test(v) ? v : `'${v.replaceAll("'", "''")}'`
 
 // region is the text of the region, one line per item, without a final newline.
-export function region({ uses, notesUrl, note }) {
+export function region({ channel = CHANNEL, uses, catalog, project, notesUrl, note }) {
   return [
-    `${INDENT}# hub:link:${CHANNEL} v${REGION_VERSION}`,
-    `${INDENT}- name: Link changelog`,
+    `${INDENT}# hub:link:${channel} v${REGION_VERSION}`,
+    `${INDENT}- name: Link ${channel}`,
     `${INDENT}  continue-on-error: true`,
     `${INDENT}  uses: ${uses}`,
     `${INDENT}  with:`,
     `${INDENT}    command: link`,
     `${INDENT}    tag: \${{ needs.tag.outputs.tag }}`,
-    `${INDENT}    link-file: .hub-links/${CHANNEL}.json`,
-    `${INDENT}    notes-url: ${scalar(notesUrl)}`,
+    `${INDENT}    catalog-repository: ${scalar(catalog)}`,
+    `${INDENT}    link-file: .hub-links/${channel}.json`,
+    ...(project ? [`${INDENT}    project: ${scalar(project)}`] : []),
+    ...(notesUrl ? [`${INDENT}    notes-url: ${scalar(notesUrl)}`] : []),
     ...(note && note !== DEFAULT_NOTE ? [`${INDENT}    note: ${scalar(note)}`] : []),
-    `${INDENT}# /hub:link:${CHANNEL}`,
+    `${INDENT}# /hub:link:${channel}`,
   ]
 }
 
@@ -170,8 +285,9 @@ const unquote = (v) => {
   return /^".*"$/.test(s) ? s.slice(1, -1) : s
 }
 
-// stepInputs reads notes-url and note of every step that uses the action in
-// the lines given: a step is its "- " line and the lines indented deeper.
+// stepInputs reads catalog-repository, project, notes-url and note of every
+// step that uses the action in the lines given: a step is its "- " line and
+// the lines indented deeper.
 export function stepInputs(lines, isAction) {
   const found = []
   for (let i = 0; i < lines.length; i++) {
@@ -185,7 +301,7 @@ export function stepInputs(lines, isAction) {
     while (end < lines.length && (!lines[end].trim() || lines[end].search(/\S/) > depth)) end++
     const step = {}
     for (const l of lines.slice(dash, end)) {
-      const kv = /^\s+(notes-url|note):\s*(.+?)\s*$/.exec(l)
+      const kv = /^\s+(catalog-repository|project|notes-url|note):\s*(.+?)\s*$/.exec(l)
       if (kv) step[kv[1]] = unquote(kv[2])
     }
     found.push(step)
@@ -230,62 +346,100 @@ const diff = (before, after) => [...before.map((l) => `- ${l}`), ...after.map((l
 // connect writes the region into root/.github/workflows/cd.hub.yml and
 // returns { status, message, diff?, note? }: status is created (from the
 // skeleton), added, updated, unchanged or newer; note, when the step could
-// not be pinned by the commit of this version's tag. opts: root, notesUrl,
-// note, pin, version, resolve (tagCommit by default).
+// not be pinned by the commit of this version's tag. The step of the job
+// links that collects the links is brought to MERGE on the way, and the
+// message says so. opts: root, channel, catalog, project, notesUrl, note,
+// pin, version, resolve (tagCommit by default).
 export function connect(opts) {
   const root = opts.root || '.'
   const file = join(root, WORKFLOW)
+  const channel = opts.channel || CHANNEL
+  if (!NAME.test(channel)) throw new UsageError(`--channel ${channel} is not a name in kebab-case; nothing was changed`)
   if (opts.pin && !/^[0-9a-f]{40}$/.test(opts.pin)) throw new UsageError(`--pin ${opts.pin} is not a commit id of 40 hex digits`)
   const created = !existsSync(file)
   const text = created ? SKELETON : readFileSync(file, 'utf8')
   if (text.includes('\r')) throw new UsageError(`${WORKFLOW} holds carriage returns; nothing was changed`)
   const lines = text.split('\n')
+  if (RESERVED.includes(channel) || jobs(lines).some((j) => j.name === channel)) {
+    throw new UsageError(`--channel ${channel} is the name of a job of the workflow or of another type of the line; choose another name. Nothing was changed`)
+  }
+  // the step that collects the links first, so that a refusal names the
+  // line of the file as it is
+  const merged = fixMerge(lines)
   const found = regions(lines)
   if (found.error) throw new UsageError(`${WORKFLOW}: ${found.error}; nothing was changed`)
-  const mine = found.list.find((r) => r.channel === CHANNEL)
+  const mine = found.list.find((r) => r.channel === channel)
   if (mine && mine.version > REGION_VERSION) {
-    return { status: 'newer', message: `${WORKFLOW}: the region hub:link:${CHANNEL} v${mine.version} is newer than this version writes (v${REGION_VERSION}); left as it is` }
+    const message = `${WORKFLOW}: the region hub:link:${channel} v${mine.version} is newer than this version writes (v${REGION_VERSION}); left as it is`
+    if (!merged.changed) return { status: 'newer', message }
+    writeFileSync(file, lines.join('\n'))
+    return { status: 'newer', message: `${message}; ${MERGED}`, diff: diff(merged.before, merged.after) }
   }
 
   // the inputs: given, else the region's own, else the release workflow's
-  // announcement step, else the default note
+  // announcement step, else the default note. The changelog repository is
+  // given or the region's own, never taken from elsewhere: a workflow may
+  // announce into several
   const self = isSelf(root)
   const isAction = (ref) => ref.startsWith(`${ACTION}@`) || (self && ref === './')
   const old = mine ? lines.slice(mine.from, mine.to + 1) : []
   const ownStep = mine ? stepInputs(old, isAction)[0] || {} : {}
   const elsewhere = workflowInputs(root, isAction)
-  const pick = (key, given) => {
+  const pick = (key, given, { guess = true } = {}) => {
     if (given) return given
     if (ownStep[key]) return ownStep[key]
+    if (!guess) return ''
     const values = [...new Set(elsewhere.map((s) => s[key]).filter(Boolean))]
     if (values.length > 1) throw new UsageError(`the workflows use changelog-action with ${values.length} different ${key} values; pass --${key} to choose; nothing was changed`)
     return values[0] || ''
   }
+  const catalog = pick('catalog-repository', opts.catalog, { guess: false })
+  if (!catalog) throw new UsageError('no changelog repository: pass --catalog-repository <owner/repo>, the changelog repository the release is announced in. Nothing was changed')
+  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(catalog)) throw new UsageError(`--catalog-repository ${catalog} is not owner/repo; nothing was changed`)
+  const project = pick('project', opts.project)
+  if (project && !NAME.test(project)) throw new UsageError(`project ${project} is not kebab-case; nothing was changed`)
   const notesUrl = pick('notes-url', opts.notesUrl)
-  if (!notesUrl) throw new UsageError(`no notes-url: pass --notes-url https://<site>/changelog/{tag}/, where the project's site shows the note of a release; without it link gives no link. Nothing was changed`)
-  if (notesUrl.includes('${{') || !plainURL(notesUrl.replaceAll('{tag}', 'v0.0.0'))) throw new UsageError(`notes-url ${notesUrl} is not a plain https URL with a host; nothing was changed`)
+  if (notesUrl && (notesUrl.includes('${{') || !plainURL(notesUrl.replaceAll('{tag}', 'v0.0.0')))) throw new UsageError(`notes-url ${notesUrl} is not a plain https URL with a host; nothing was changed`)
   const note = pick('note', opts.note) || DEFAULT_NOTE
   if (note.includes('${{') || !/^[A-Za-z0-9._/{}-]+$/.test(note)) throw new UsageError(`note ${note} is not a plain path; nothing was changed`)
   const kept = old.map((l) => /^\s*uses:\s*(octomation\/changelog-action@[0-9a-f]{40} # v\d+\.\d+\.\d+)\s*$/.exec(l)?.[1]).find(Boolean)
   const uses = usesOf({ self, pin: opts.pin, version: opts.version, kept, resolve: opts.resolve })
-  const want = region({ uses: uses.uses, notesUrl, note })
+  const want = region({ channel, uses: uses.uses, catalog, project, notesUrl, note })
   const noted = uses.note ? { note: uses.note } : {}
 
-  if (mine) {
-    if (mine.version === REGION_VERSION && old.join('\n') === want.join('\n')) return { status: 'unchanged', message: `${WORKFLOW}: the region hub:link:${CHANNEL} v${REGION_VERSION} is up to date`, ...noted }
+  let status
+  let message
+  let changes
+  if (mine && mine.version === REGION_VERSION && old.join('\n') === want.join('\n')) {
+    status = 'unchanged'
+    message = `${WORKFLOW}: the region hub:link:${channel} v${REGION_VERSION} is up to date`
+    changes = []
+  } else if (mine) {
     lines.splice(mine.from, old.length, ...want)
-    writeFileSync(file, lines.join('\n'))
-    return { status: 'updated', message: `${WORKFLOW}: the region hub:link:${CHANNEL} replaced with v${REGION_VERSION}`, diff: diff(old, want), ...noted }
+    status = 'updated'
+    message = `${WORKFLOW}: the region hub:link:${channel} replaced with v${REGION_VERSION}`
+    changes = [diff(old, want)]
+  } else {
+    const before = found.list.filter((r) => r.channel < channel).at(-1)
+    lines.splice(before ? before.to + 1 : found.begin + 1, 0, ...want)
+    status = created ? 'created' : 'added'
+    message = created
+      ? `${WORKFLOW}: created from the skeleton hub:cd.hub v1 with the region hub:link:${channel} v${REGION_VERSION}; the job hub of the release workflow, which calls it, and the jobs that publish come with the skills of the hub actions`
+      : `${WORKFLOW}: the region hub:link:${channel} v${REGION_VERSION} added`
+    changes = [diff([], want)]
   }
-  const before = found.list.filter((r) => r.channel < CHANNEL).at(-1)
-  const at = before ? before.to + 1 : found.begin + 1
-  lines.splice(at, 0, ...want)
+  if (merged.changed) {
+    if (status === 'unchanged') {
+      status = 'updated'
+      message = `${WORKFLOW}: the region hub:link:${channel} v${REGION_VERSION} is up to date`
+    }
+    message += `; ${MERGED}`
+    changes.push(diff(merged.before, merged.after))
+  }
+  if (status === 'unchanged') return { status, message, ...noted }
   if (created) mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, lines.join('\n'))
-  const message = created
-    ? `${WORKFLOW}: created from the skeleton hub:cd.hub v1 with the region hub:link:${CHANNEL} v${REGION_VERSION}; the job hub of the release workflow, which calls it, and the jobs that publish come with the skills of the hub actions`
-    : `${WORKFLOW}: the region hub:link:${CHANNEL} v${REGION_VERSION} added`
-  return { status: created ? 'created' : 'added', message, diff: diff([], want), ...noted }
+  return { status, message, diff: changes.join('\n'), ...noted }
 }
 
 // isSelf tells whether root is the action's own repository: its action.yml

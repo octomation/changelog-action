@@ -2,13 +2,17 @@
 // The action's entry point: maps the inputs of action.yml to publish, or to
 // prepare for command: check, or to link for command: link, writes the
 // outputs and the step summary. Exit codes: 0 success or nothing to do, 1
-// refused or an API failure, 2 usage.
+// refused or an API failure, 2 usage. Every warning of the run, a note that
+// asks the owner or a maintainer to do something, is an annotation and a
+// bullet of the block "Needs attention", written first in the step summary
+// (scripts/attention.mjs).
 
 import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { collector, TITLE } from './attention.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { link } from './link.mjs'
 import { prepare } from './prepare.mjs'
@@ -36,10 +40,16 @@ function writeOutputs(out, env) {
 
 const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
 
-function writeSummary(out, env, { tag, dryRun }) {
-  if (!env.GITHUB_STEP_SUMMARY) return
+// summarize writes the step summary: the block of the warnings not written
+// yet, then the table of the command, if any; nothing when both are empty.
+function summarize(env, notes, table = '') {
+  const block = notes.take()
+  if (env.GITHUB_STEP_SUMMARY && (block || table)) appendFileSync(env.GITHUB_STEP_SUMMARY, `${block}${table}`)
+}
+
+function writeSummary(out, env, { tag, dryRun }, notes) {
   const rows = ['| Project | Release | Decision | Record |', '|:--|:--|:--|:--|', `| ${cell(out.project)} | ${cell(tag)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out.path) || '—'} |`]
-  appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n${rows.join('\n')}\n`)
+  summarize(env, notes, `### Changelog\n\n${rows.join('\n')}\n`)
 }
 
 const boolean = (name, env) => {
@@ -49,7 +59,7 @@ const boolean = (name, env) => {
 }
 
 // check runs command: check, the note and the picture before the release.
-async function check(env, deps, writtenBy) {
+async function check(env, deps, writtenBy, notes) {
   const tag = tagOf(env)
   if (!tag) throw new UsageError('the action needs the input: tag')
   const out = await prepare(
@@ -65,22 +75,21 @@ async function check(env, deps, writtenBy) {
       kind: input('kind', env),
       notesUrl: input('notes-url', env),
       githubToken: input('github-token', env),
+      catalog: input('catalog-repository', env),
       writtenBy,
       bodyFile: join(env.RUNNER_TEMP || tmpdir(), `changelog-action-${tag}.md`),
     },
     deps,
   )
   writeOutputs({ decision: 'pass', changed: false, project: out.project, title: out.title, 'body-file': out.bodyFile }, env)
-  if (env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n| Project | Release | Check |\n|:--|:--|:--|\n| ${cell(out.project)} | ${cell(tag)} | passes |\n`)
-  }
+  summarize(env, notes, `### Changelog\n\n| Project | Release | Check |\n|:--|:--|:--|\n| ${cell(out.project)} | ${cell(tag)} | passes |\n`)
   return 0
 }
 
 // linkStep runs command: link, the link of the changelog for the neighbours:
 // it prints the link, sets the output link and writes link-file, decision
 // link; no link, no file, an empty output and decision none.
-async function linkStep(env, deps) {
+async function linkStep(env, deps, notes) {
   const workspace = env.GITHUB_WORKSPACE || '.'
   // the file of an earlier run goes first: a failure below leaves no link
   // for the merge step to take
@@ -110,20 +119,20 @@ async function linkStep(env, deps) {
   writeOutputs({ decision: json ? 'link' : 'none', changed: false, link: json }, env)
   const log = deps.log || console.log
   log(json ? `changelog link: ${json}` : `changelog link: none, ${out.reason}`)
-  if (env.GITHUB_STEP_SUMMARY) {
-    const shown = out.link ? `${out.link.showcase} ${out.link.name}` : `none: ${out.reason}`
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `### Changelog\n\n| Release | Link |\n|:--|:--|\n| ${cell(tag)} | ${cell(shown)} |\n`)
-  }
+  const shown = out.link ? `${out.link.showcase} ${out.link.name}` : `none: ${out.reason}`
+  summarize(env, notes, `### Changelog\n\n| Release | Link |\n|:--|:--|\n| ${cell(tag)} | ${cell(shown)} |\n`)
   return 0
 }
 
 export async function main(env = process.env, deps = {}) {
   const writtenBy = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/changelog-action'}@v${VERSION}`
   const command = input('command', env) || 'publish'
+  const notes = collector({ title: TITLE, log: deps.log || console.log, warn: deps.warn })
+  deps = { ...deps, warn: notes.warn }
   try {
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be ${COMMANDS.join(' or ')}, not ${command}`)
-    if (command === 'check') return await check(env, deps, writtenBy)
-    if (command === 'link') return await linkStep(env, deps)
+    if (command === 'check') return await check(env, deps, writtenBy, notes)
+    if (command === 'link') return await linkStep(env, deps, notes)
     const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
     if (!tagOf(env)) missing.push('tag')
     if (missing.length) throw new UsageError(`the action needs the input(s): ${missing.join(', ')}`)
@@ -152,10 +161,11 @@ export async function main(env = process.env, deps = {}) {
       deps,
     )
     writeOutputs(out, env)
-    writeSummary(out, env, { tag, dryRun })
+    writeSummary(out, env, { tag, dryRun }, notes)
     return 0
   } catch (err) {
     console.log(`::error::${escape(err.message)}`)
+    summarize(env, notes)
     // check refuses a release that the announcement would refuse
     if (command === 'check' && err instanceof RefusedError) writeOutputs({ decision: 'refuse', changed: false }, env)
     return err instanceof UsageError ? 2 : 1

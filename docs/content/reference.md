@@ -6,7 +6,7 @@ description: The reference of changelog-action — every input and output of act
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/changelog-action@v0.2.2
+- uses: octomation/changelog-action@v0.3.0
   with:
     token: ${{ steps.changelog.outputs.token }}
     catalog-repository: <owner>/<changelog repository>
@@ -18,8 +18,8 @@ description: The reference of changelog-action — every input and output of act
 | Input | Default | What it is |
 |:--|:--|:--|
 | `command` | `publish` | `publish` announces a published release; [`check`](#command-check) checks the note and the picture of the workspace before the release exists; [`link`](#command-link) gives the other channels of the release the link of the changelog channel. |
-| `token` | required by `publish` | Token with contents write access to the changelog repository; it also reads its `hugs.json` and the organization variable `PUB_CHANGELOG` that admits projects to it. |
-| `catalog-repository` | required by `publish` and `link` | The changelog repository to publish into, `owner/name`: a showcase whose `hugs.json` has type `changelog`. |
+| `token` | required by `publish` | Token with contents write access to the changelog repository; it also reads its `hugs.json` and the organization variable `PUB_CHANGELOG` that admits repositories to it by their id. |
+| `catalog-repository` | required by `publish` and `link` | The changelog repository to publish into, `owner/name`: a showcase whose `hugs.json` has type `changelog`. With `check`, the changelog repository whose `ownership.yml` it reads. |
 | `project` | the repository name | The project's name in the changelog repository, kebab-case. |
 | `tag` | none | The release tag, `vX.Y.Z`, as `cd.hub.yml` passes it; `source-tag` when empty. `publish` needs the release published on GitHub. |
 | `source-tag` | `github.ref_name` | The release tag when `tag` is empty. |
@@ -36,7 +36,7 @@ description: The reference of changelog-action — every input and output of act
 
 | Output | What it is |
 |:--|:--|
-| `decision` | What the run did. `publish`: `publish` (wrote the announcement), `unchanged` (the changelog repository announces the release already), `skip` (a prerelease). `check`: `pass`, or `refuse` when the step fails on a refusal. `link`: `link`, or `none` when there is no link. |
+| `decision` | What the run did. `publish`: `publish` (wrote the announcement), `unchanged` (the changelog repository announces the release already; `changed` is true when the run claimed the name in `ownership.yml` in a commit of its own), `skip` (a prerelease). `check`: `pass`, or `refuse` when the step fails on a refusal. `link`: `link`, or `none` when there is no link. |
 | `changed` | Whether this run wrote a commit; `false` for `check` and `link`. |
 | `commit` | A commit of the changelog repository that holds the announcement, the head of `main` when it was there already; empty in a dry run or a skip. |
 | `path` | The path of the announcement in the changelog repository, `history/<project>/<day>-<tag>.json`. |
@@ -56,7 +56,7 @@ Before the release exists, and before the tag is locked by it, a project checks 
   with: { persist-credentials: false }
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.2.2
+  uses: octomation/changelog-action@v0.3.0
   with:
     command: check
     source-tag: ${{ inputs.tag || github.ref_name }}
@@ -70,7 +70,9 @@ Before the release exists, and before the tag is locked by it, a project checks 
   run: gh release create "${TAG}" --verify-tag --title "${TITLE}" --notes-file "${BODY_FILE}"
 ```
 
-Pass it the inputs the announcement gets (`project`, `note`, `thumb`, `kind`, `notes-url`), so that it checks the same announcement. It needs no `token` and no `catalog-repository`, and reads only the project's own repository, with `github-token`. Unlike a publication, a missing picture or one that fails fails the check. What only the release knows stands in with a value the contract takes: the commit of the tag when the workflow runs on it, else zeros, and the current time. It does not check the time of the release, the signature of the tag or the admission by the gate: `publish` does.
+Pass it the inputs the announcement gets (`project`, `note`, `thumb`, `kind`, `notes-url`), so that it checks the same announcement. It needs no `token`, and without `catalog-repository` reads only the project's own repository, with `github-token`.
+
+With `catalog-repository` it also reads [`ownership.yml`](/changelog-repository/#ownershipyml) of that changelog repository: the public file from `raw.githubusercontent.com` without a token, else through the contents API with `github-token`. It says where the project's name stands, in a line of the log: `<project>: yours` or `<project>: free, claimed by the first publication; a maintainer can reserve it now`; or it fails with `<project>: held by <owner/repo> (repository <id>)`. A file that breaks the grammar fails it too, with the message of the publication. A file it cannot read, a private changelog repository among them, is a warning `not checked: ownership.yml of <owner/repo> is not readable`, never a silent pass, and a readable changelog repository without the file brings the warning `<owner/repo>: ownership.yml is missing; every showcase holds its names in it`. The publication decides again on the file at its own head. Without `catalog-repository` the log says `ownership.yml is not checked: no catalog-repository`. Unlike a publication, a missing picture or one that fails fails the check. What only the release knows stands in with a value the contract takes: the commit of the tag when the workflow runs on it, else zeros, and the current time. It does not check the time of the release, the signature of the tag or the admission by the gate: `publish` does.
 
 ## command: link
 
@@ -79,7 +81,7 @@ In the job `links` of `cd.hub.yml`, from a checkout of the tag, `link` gives the
 ```yaml
 - name: Link changelog
   continue-on-error: true
-  uses: octomation/changelog-action@v0.2.2
+  uses: octomation/changelog-action@v0.3.0
   with:
     command: link
     tag: ${{ needs.tag.outputs.tag }}
@@ -118,14 +120,14 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Written-by: octomation/changelog-action@v0.2.2
+Written-by: octomation/changelog-action@v0.3.0
 ```
 
-One commit on `main` of the changelog repository, signed by GitHub, with `history/<project>/<day>-<tag>.json` and, when there is a picture, `history/<project>/<day>-<tag>.png`.
+One commit on `main` of the changelog repository, signed by GitHub, with `history/<project>/<day>-<tag>.json` and, when there is a picture, `history/<project>/<day>-<tag>.png`. When the publication claims the name, or rewrites the label of its line, the commit writes `ownership.yml` too, and its body says so in a line before `Source:`.
 
 ## The tokens
 
-- `token` writes the commit, reads `hugs.json` and reads the organization variables shared with the changelog repository. Mint it from a GitHub App installed on the changelog repository with Contents: write and Variables: read, without `permission-*` inputs.
+- `token` writes the commit, reads `hugs.json` and `ownership.yml` and reads the organization variables shared with the changelog repository. Mint it from a GitHub App installed on the changelog repository with Contents: write and Variables: read, without `permission-*` inputs.
 - `github-token` reads the project's repository, its tag and release, the release note and the picture. The workflow's own token is enough; the job needs `contents: read`.
 
 ## cue
@@ -137,26 +139,27 @@ The action checks the announcement and the input `links` with cue v0.18.0 and th
 The package ships the check a changelog repository runs on its announcements; see [the changelog repository](/changelog-repository/#the-check).
 
 ```sh
-npx changelog-action check [--root DIR] [--gate required]
+npx changelog-action check [--root DIR]
 ```
 
 | Flag | What it is |
 |:--|:--|
-| `--root DIR` | The root of the changelog repository: the announcements are under `DIR/history/`. The current directory by default. |
-| `--gate required` | Fail when `PUB_CHANGELOG` is not in the environment. Without it, the admission is checked only when the variable is there. |
+| `--root DIR` | The root of the changelog repository: the announcements are under `DIR/history/`, the names in `DIR/ownership.yml`. The current directory by default. |
 
 | Code | When |
 |:--|:--|
-| 0 | the announcements pass; a note on stderr when the admission was not checked |
+| 0 | the announcements pass |
 | 1 | a problem, each on its own line on stderr; or cue is not available |
-| 2 | a usage error |
+| 2 | a usage error, an unknown flag such as the earlier `--gate` among them |
+
+The check reads no organization variable: `PUB_CHANGELOG` admits a repository to publish, and only `publish` reads it.
 
 ## changelog-action connect
 
 A publisher writes the region of the changelog into its `cd.hub.yml` with the package; see [the link for the neighbours](/hubs/).
 
 ```sh
-npx github:octomation/changelog-action#v0.2.2 connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
+npx github:octomation/changelog-action#v0.3.0 connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
 ```
 
 | Flag | What it is |

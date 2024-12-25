@@ -5,15 +5,17 @@ import { test } from 'node:test'
 
 import { ensureCue } from '../scripts/cue.mjs'
 import { RefusedError } from '../scripts/errors.mjs'
+import { MERGE, registration } from '../scripts/gate.mjs'
 import { publish } from '../scripts/publish.mjs'
 import { SCHEMA, vet } from '../scripts/schema.mjs'
-import { CALLER, CALLER_ID, CATALOG, clients, forbidden, png, SHA, TAG, world } from './fake.mjs'
+import { CALLER, CALLER_ID, CATALOG, clients, forbidden, GATE, png, SHA, TAG, world } from './fake.mjs'
 
 const cue = await ensureCue()
 
 function run(w, over = {}) {
   const logs = []
   const warnings = []
+  const topics = []
   const opts = {
     token: 't',
     githubToken: 'g',
@@ -37,14 +39,17 @@ function run(w, over = {}) {
     cue,
     log: (m) => logs.push(m),
     notice: (m) => logs.push(`notice: ${m}`),
-    warn: (m) => warnings.push(m),
+    warn: (m, o) => (warnings.push(m), o && topics.push(o)),
     wait: async () => {},
   }
-  return { result: publish(opts, deps), logs, warnings }
+  return { result: publish(opts, deps), logs, warnings, topics }
 }
 
 const FILE = '2026-12-03-v0.1.1.json'
 const PATH = `history/reminders/${FILE}`
+
+// recordOf is an announcement in the changelog repository, hand-written unless fields say otherwise.
+const recordOf = (fields) => Buffer.from(JSON.stringify({ schema: 1, type: 'changelog', written_by: 'manual', ...fields }))
 
 // LINKS are the links of the other channels of the release, as cd.hub.yml
 // collects them: the neighbours of the synthetic family of the contract.
@@ -132,7 +137,7 @@ test('an announcement of the release on another day still counts, and a hand edi
 })
 
 test('an announcement of the tag from another commit is frozen', async () => {
-  const w = world({ records: { reminders: { [FILE]: Buffer.from(JSON.stringify({ repository_id: CALLER_ID, sha: 'f'.repeat(40) })) } } })
+  const w = world({ records: { reminders: { [FILE]: Buffer.from(JSON.stringify({ project: { name: 'reminders' }, repository_id: CALLER_ID, sha: 'f'.repeat(40) })) } } })
   await assert.rejects(run(w).result, /already announces reminders v0.1.1 .* frozen/)
 })
 
@@ -176,19 +181,71 @@ test('the repository id of the workflow must be the repository read', async () =
   await assert.rejects(run(world(), { repositoryId: '42' }).result, /has id 1477481831, but the workflow runs in repository 42/)
 })
 
-test('the gate refuses an unknown project with the command that admits it', async () => {
-  const w = world({ variables: [{ name: 'PUB_CHANGELOG', value: '{}' }] })
-  await assert.rejects(run(w).result, (err) => err instanceof RefusedError && /does not admit reminders .*gh variable get PUB_CHANGELOG --org octolab/.test(err.message))
+const gate = (value) => [{ name: 'PUB_CHANGELOG', value: typeof value === 'string' ? value : JSON.stringify(value) }]
+
+test('the gate refuses an unknown repository with the command that admits it', async () => {
+  for (const value of [{}, { 7: CALLER }]) {
+    const w = world({ variables: gate(value) })
+    await assert.rejects(
+      run(w).result,
+      (err) =>
+        err instanceof RefusedError &&
+        err.message.startsWith('octolab/changelog does not admit tact-app/reminders (repository 1477481831). The owner admits it: ') &&
+        err.message.includes(`jq -ce --arg id "$id" --arg r tact-app/reminders '${MERGE}'`) &&
+        err.message.includes(`gh variable get PUB_CHANGELOG --org octolab | jq -e --arg id "$id" '.[$id] != null'`) &&
+        err.message.endsWith('Then run the job again.'),
+    )
+    assert.equal(w.commits.length, 0)
+  }
+})
+
+test('the gate admits by the id: a value that no longer names the repository brings a warning with the command', async () => {
+  const w = world({ variables: gate({ [CALLER_ID]: 'octolab/reminders-old' }) })
+  const { result, logs, warnings, topics } = run(w)
+  assert.equal((await result).decision, 'publish')
+  assert.equal(w.commits.length, 1)
+  assert.ok(!logs.some((l) => l.startsWith('notice: ')), 'not a notice')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /^octolab\/changelog admits tact-app\/reminders by its id, but the value of its key in PUB_CHANGELOG does not name tact-app\/reminders; the owner may bring it up to date: id="\$\(gh api repos\/tact-app\/reminders -q \.id\)" /)
+  assert.deepEqual(topics, [{ title: 'PUB_CHANGELOG', command: registration({ catalog: CATALOG, repository: CALLER }) }])
+  assert.ok(warnings[0].endsWith(`: ${topics[0].command}`))
+  // the value itself never reaches the log
+  assert.ok(![...logs, ...warnings].some((l) => l.includes('reminders-old')))
+  // the value that names it brings none
+  const v = world()
+  const quiet = run(v)
+  await quiet.result
+  assert.deepEqual(quiet.warnings, [])
+  assert.ok(quiet.logs.includes('octolab/changelog admits tact-app/reminders'))
+})
+
+test('one key admits a repository whatever project it announces', async () => {
+  const w = world()
+  assert.equal((await run(w, { project: 'reminders-cli' }).result).decision, 'publish')
+  assert.equal(w.commits[0].fileChanges.additions[0].path, 'history/reminders-cli/2026-12-03-v0.1.1.json')
+})
+
+test('a gate of the earlier form is refused with a fixed message', async () => {
+  const w = world({ variables: gate({ reminders: CALLER_ID }) })
+  await assert.rejects(run(w).result, (err) => err.message === 'octolab/changelog: PUB_CHANGELOG: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}; the owner fixes the variable')
   assert.equal(w.commits.length, 0)
 })
 
-test('the gate refuses a name held by another repository', async () => {
-  const w = world({ variables: [{ name: 'PUB_CHANGELOG', value: '{"reminders":7}' }] })
-  await assert.rejects(run(w).result, /admits reminders for another repository/)
+test('a key that is not an id, or a value that is not owner/repo, refuses', async () => {
+  for (const value of [{ ...GATE, secretproject: CALLER }, { ...GATE, '0123': CALLER }]) {
+    await assert.rejects(run(world({ variables: gate(value) })).result, (err) => !err.message.includes('secretproject') && /PUB_CHANGELOG: a key is not a repository id/.test(err.message))
+  }
+  for (const value of [{ [CALLER_ID]: CALLER_ID }, { [CALLER_ID]: null }, { [CALLER_ID]: 'reminders' }, { ...GATE, 7: 'secret org/x' }]) {
+    await assert.rejects(run(world({ variables: gate(value) })).result, (err) => !err.message.includes('secret') && /PUB_CHANGELOG: a value is not an owner\/repo string/.test(err.message))
+  }
+  for (const value of ['[]', '"x"', 'null']) await assert.rejects(run(world({ variables: gate(value) })).result, /PUB_CHANGELOG is not a JSON object; the gate is/)
 })
 
 test('the gate refuses without the variable, and fails on a token that cannot read it', async () => {
-  await assert.rejects(run(world({ variables: [] })).result, /has no PUB_CHANGELOG.*shares it with the changelog repository: gh api -X PUT .*\. If it has none, the owner creates it with the first project: .*gh api -X POST .*\. Then run the job again\.$/s)
+  await assert.rejects(
+    run(world({ variables: [] })).result,
+    /has no PUB_CHANGELOG.*admits no repository.*shares it with the changelog repository: gh api -X PUT .*\. If it has none, the owner creates it with the first repository: .*--arg r tact-app\/reminders '\{\(\$id\): \$r\}'.*gh api -X POST .*\. Then run the job again\.$/s,
+  )
   await assert.rejects(run(world({ variablesError: forbidden() })).result, /cannot read the organization variables/)
 })
 
@@ -199,15 +256,15 @@ test('a failure to read the gate refuses: nothing unchecked is written', async (
 })
 
 test('a malformed registry never reaches the log', async () => {
-  for (const value of ['secretproject=5', '{"secretproject":"x","reminders":1477481831}']) {
-    const w = world({ variables: [{ name: 'PUB_CHANGELOG', value }] })
-    await assert.rejects(run(w).result, (err) => !err.message.includes('secretproject') && /PUB_CHANGELOG (is not valid JSON|holds a value)/.test(err.message))
+  for (const value of ['secretproject=5', '{"secretproject":"x","1477481831":"tact-app/reminders"}']) {
+    const w = world({ variables: gate(value) })
+    await assert.rejects(run(w).result, (err) => !err.message.includes('secretproject') && /PUB_CHANGELOG(: a key| is not valid JSON)/.test(err.message))
   }
 })
 
 test('PUB_CHANGELOG is found on a later page of the variables', async () => {
   const filler = Array.from({ length: 40 }, (_, i) => ({ name: `PUB_X${i}`, value: 'x' }))
-  const w = world({ variables: [...filler, { name: 'PUB_CHANGELOG', value: JSON.stringify({ reminders: CALLER_ID }) }] })
+  const w = world({ variables: [...filler, ...gate(GATE)] })
   assert.equal((await run(w).result).decision, 'publish')
 })
 
@@ -218,9 +275,26 @@ test('a tag ref pointing at the signed object of another tag is refused', async 
 
 test('two announcements of one release, or one that is not readable, are left to the owner', async () => {
   const bytes = Buffer.from(JSON.stringify({ repository_id: CALLER_ID, sha: SHA }))
-  await assert.rejects(run(world({ records: { reminders: { [FILE]: bytes, '2026-12-04-v0.1.1.json': bytes } } })).result, /holds 2 announcements/)
-  await assert.rejects(run(world({ records: { reminders: { [FILE]: Buffer.from('not json') } } })).result, /history\/reminders\/2026-12-03-v0.1.1.json is not a readable announcement/)
-  await assert.rejects(run(world({ records: { reminders: { [FILE]: Buffer.from('{}') } } })).result, /is not a readable announcement/)
+  // the name is held by this repository: the announcement of the tag decides
+  const holder = { '2026-11-30-started.json': recordOf({ kind: 'milestone', project: { name: 'reminders' }, repository_id: CALLER_ID }) }
+  await assert.rejects(run(world({ records: { reminders: { ...holder, [FILE]: bytes, '2026-12-04-v0.1.1.json': bytes } } })).result, /holds 2 announcements/)
+  await assert.rejects(run(world({ records: { reminders: { ...holder, [FILE]: Buffer.from('not json') } } })).result, /history\/reminders\/2026-12-03-v0.1.1.json is not a readable announcement/)
+  await assert.rejects(run(world({ records: { reminders: { ...holder, [FILE]: Buffer.from('{}') } } })).result, /is not a readable announcement/)
+})
+
+test('a name with no line and announcements that are not readable is a broken showcase, not a free name', async () => {
+  const cases = [
+    [{ [FILE]: Buffer.from('not json') }, `octolab/changelog: history/reminders/${FILE} is not a readable announcement, and reminders has no line in ownership.yml; the showcase is broken, and the owner fixes it first`],
+    [{ '2026-10-05-secret.json': Buffer.from('{}') }, 'octolab/changelog: history/reminders/2026-10-05-secret.json is not a readable announcement, and reminders has no line in ownership.yml; the showcase is broken, and the owner fixes it first'],
+    [{ '2026-10-05-a.json': recordOf({ kind: 'milestone', project: { name: 'reminders' }, repository_id: '7' }) }, /2026-10-05-a.json is not a readable announcement, and reminders has no line/],
+  ]
+  for (const [files, expected] of cases) {
+    const w = world({ records: { reminders: files }, ownership: '' })
+    await assert.rejects(run(w).result, (err) => err instanceof RefusedError && (typeof expected === 'string' ? err.message === expected : expected.test(err.message)))
+    assert.equal(w.commits.length, 0)
+  }
+  // a picture alone is no announcement: the name is free, and claimed
+  assert.equal((await run(world({ records: { reminders: { '2026-10-05-a.png': png(1200, 630) } }, ownership: '' })).result).decision, 'publish')
 })
 
 test('a tree too large to list is refused', async () => {
@@ -250,10 +324,10 @@ test('an unknown kind is a usage error', async () => {
 })
 
 test('the gate never logs the registry', async () => {
-  const w = world({ variables: [{ name: 'PUB_CHANGELOG', value: JSON.stringify({ secretproject: 5, reminders: CALLER_ID }) }] })
+  const w = world({ variables: gate({ 5: 'secretorg/secretproject', ...GATE }) })
   const { result, logs, warnings } = run(w)
   await result
-  assert.ok(![...logs, ...warnings].some((l) => l.includes('secretproject')))
+  assert.ok(![...logs, ...warnings].some((l) => l.includes('secret')))
 })
 
 test('a stale head is retried', async () => {
@@ -301,42 +375,179 @@ test('schema/hugs/ is the package of the contract, the files the action vets wit
   for (const f of files) assert.match(readFileSync(new URL(`../schema/hugs/${f}`, import.meta.url), 'utf8'), /^package hugs$/m)
 })
 
-const recordOf = (fields) => Buffer.from(JSON.stringify({ schema: 1, type: 'changelog', written_by: 'manual', ...fields }))
-
-test('a name held by another repository in the changelog is refused before any write', async () => {
-  // a hand-written milestone is enough: a name belongs to one repository for good
-  const held = { reminders: { '2026-10-04-started.json': recordOf({ kind: 'milestone', project: { name: 'reminders' }, repository_id: 7 }) } }
-  const w = world({ records: held })
-  await assert.rejects(run(w).result, (err) => err instanceof RefusedError && /holds announcements of reminders from another repository, not tact-app\/reminders; .*for good: set the project input/.test(err.message) && !/\b7\b/.test(err.message))
+test('a second repository, admitted too, cannot announce under a name ownership.yml gives to another', async () => {
+  // both are admitted: the gate holds no names, ownership.yml does
+  const w = world({ ownership: 'reminders: {"7": "octolab/reminders"}\n', variables: gate({ 7: 'octolab/reminders', ...GATE }) })
+  const { result, logs } = run(w)
+  await assert.rejects(
+    result,
+    (err) => err instanceof RefusedError && err.message === 'octolab/changelog: reminders is held by octolab/reminders (repository 7) in ownership.yml; choose another name, or a maintainer moves the line',
+  )
+  assert.ok(logs.includes('octolab/changelog admits tact-app/reminders'))
   assert.equal(w.commits.length, 0)
-  await assert.rejects(run(world({ records: held }), { dryRun: true }).result, /holds announcements of reminders from another repository/)
+  await assert.rejects(run(world({ ownership: 'reminders: {"7": "octolab/reminders"}\n' }), { dryRun: true }).result, /reminders is held by octolab\/reminders/)
 })
 
-test('another name, a broken file or the same repository are no conflict', async () => {
+test('announcements of another repository under a name with no line refuse the claim: the showcase is inconsistent', async () => {
+  // a hand-written milestone is enough
+  const held = { reminders: { '2026-10-04-started.json': recordOf({ kind: 'milestone', project: { name: 'reminders' }, repository_id: 7 }) } }
+  const w = world({ records: held, ownership: '' })
+  await assert.rejects(
+    run(w).result,
+    (err) =>
+      err instanceof RefusedError &&
+      err.message === 'octolab/changelog: history/reminders/ holds announcements of another repository, but reminders has no line in ownership.yml; the showcase is broken, and the owner fixes it first' &&
+      !/\b7\b/.test(err.message),
+  )
+  assert.equal(w.commits.length, 0)
+  await assert.rejects(run(world({ records: held, ownership: '' }), { dryRun: true }).result, /holds announcements of another repository/)
+})
+
+test('the first publication of a name claims it in the same commit, sorted among the other lines', async () => {
+  const others = 'alpha: {"5": "acme/alpha"}\nzeta: {"6": "acme/zeta"}\n'
+  const w = world({ ownership: others, records: { reminders: { '2026-11-30-v0.1.0.json': recordOf({ kind: 'release', project: { name: 'reminders' }, repository_id: CALLER_ID }) } } })
+  const { result, logs, warnings } = run(w)
+  assert.equal((await result).decision, 'publish')
+  const c = w.commits[0]
+  assert.deepEqual(c.fileChanges.additions.map((a) => a.path), [PATH, 'history/reminders/2026-12-03-v0.1.1.png', 'ownership.yml'])
+  assert.equal(Buffer.from(c.fileChanges.additions[2].contents, 'base64').toString('utf8'), `alpha: {"5": "acme/alpha"}\nreminders: {"${CALLER_ID}": "${CALLER}"}\nzeta: {"6": "acme/zeta"}\n`)
+  assert.match(c.message.body, /\n\nClaims reminders for tact-app\/reminders in ownership.yml.\n\nSource: /)
+  assert.ok(logs.includes('notice: octolab/changelog: reminders has no line in ownership.yml; this publication claims it for tact-app/reminders'))
+  assert.deepEqual(warnings, [])
+  // a rerun finds its line and its announcement: nothing more to write
+  w.records.reminders[FILE] = Buffer.from(c.fileChanges.additions[0].contents, 'base64')
+  assert.equal((await run(w).result).decision, 'unchanged')
+  assert.equal(w.commits.length, 1)
+})
+
+test('a rerun of an announced release whose name has no line claims it in a commit of its own', async () => {
+  const w = world()
+  await run(w).result
+  const bytes = Buffer.from(w.commits[0].fileChanges.additions[0].contents, 'base64')
+  const announced = { [FILE]: bytes, '2026-11-30-started.json': recordOf({ kind: 'milestone', project: { name: 'reminders' }, repository_id: CALLER_ID }) }
+
+  // a dry run says so and writes nothing
+  const dry = world({ ownership: 'alpha: {"5": "acme/alpha"}\n', records: { reminders: { ...announced } } })
+  const d = run(dry, { dryRun: true })
+  assert.equal((await d.result).decision, 'unchanged')
+  assert.equal(dry.commits.length, 0)
+  assert.ok(d.logs.includes('notice: octolab/changelog: reminders has no line in ownership.yml; this run claims it for tact-app/reminders in a commit of its own'))
+
+  const v = world({ ownership: 'alpha: {"5": "acme/alpha"}\n', records: { reminders: { ...announced } } })
+  const out = await run(v).result
+  assert.deepEqual([out.decision, out.changed, out.path, out.commit], ['unchanged', true, PATH, 'commit1'])
+  const c = v.commits[0]
+  assert.equal(c.message.headline, 'chore(changelog): claim reminders in ownership.yml')
+  assert.match(c.message.body, /^Claims reminders for tact-app\/reminders in ownership.yml. history\/reminders\/ holds its announcements, and the name had no line.\n\nWritten-by: /)
+  assert.deepEqual(c.fileChanges.additions.map((a) => a.path), ['ownership.yml'])
+  assert.equal(v.ownership, `alpha: {"5": "acme/alpha"}\nreminders: {"${CALLER_ID}": "${CALLER}"}\n`)
+  // the next rerun finds the line: nothing more
+  const again = await run(v).result
+  assert.deepEqual([again.decision, again.changed], ['unchanged', false])
+  assert.equal(v.commits.length, 1)
+
+  // an announcement of another repository under the name refuses the claim
+  const u = world({ ownership: '', records: { reminders: { ...announced, '2026-10-01-v0.0.1.json': recordOf({ kind: 'release', project: { name: 'reminders' }, repository_id: 7 }) } } })
+  await assert.rejects(run(u).result, /holds announcements of another repository, but reminders has no line in ownership.yml/)
+  assert.equal(u.commits.length, 0)
+
+  // main moved: the claim is decided again and retried
+  const t = world({ ownership: '', stale: 1, records: { reminders: { ...announced } } })
+  const tr = run(t)
+  assert.equal((await tr.result).changed, true)
+  // noticed once, whatever the attempts
+  assert.equal(tr.logs.filter((l) => l.includes('this run claims it')).length, 1)
+  assert.equal(t.commits.length, 1)
+})
+
+test('an empty ownership.yml holds no names: the first publication writes its first line', async () => {
+  const w = world({ ownership: '' })
+  await run(w).result
+  const own = w.commits[0].fileChanges.additions.find((a) => a.path === 'ownership.yml')
+  assert.equal(Buffer.from(own.contents, 'base64').toString('utf8'), `reminders: {"${CALLER_ID}": "${CALLER}"}\n`)
+})
+
+test('a dry run that would claim a name writes nothing', async () => {
+  const w = world({ ownership: '' })
+  assert.equal((await run(w, { dryRun: true }).result).decision, 'publish')
+  assert.equal(w.commits.length, 0)
+  assert.equal(w.ownership, '')
+})
+
+test('a line of this repository with an old label is rewritten in the same commit, with a notice', async () => {
+  const w = world({ ownership: `alpha: {"5": "acme/alpha"}\nreminders: {"${CALLER_ID}": "tact-app/reminders-old"}\n` })
+  const { result, logs, warnings } = run(w, { thumb: '' })
+  assert.equal((await result).decision, 'publish')
+  const c = w.commits[0]
+  assert.deepEqual(c.fileChanges.additions.map((a) => a.path), [PATH, 'ownership.yml'])
+  assert.equal(Buffer.from(c.fileChanges.additions[1].contents, 'base64').toString('utf8'), `alpha: {"5": "acme/alpha"}\nreminders: {"${CALLER_ID}": "${CALLER}"}\n`)
+  assert.match(c.message.body, /Rewrites the label of reminders in ownership.yml to tact-app\/reminders./)
+  assert.deepEqual(logs.filter((l) => l.startsWith('notice: ')), ['notice: ownership.yml of octolab/changelog names tact-app/reminders-old for reminders; the line is rewritten to tact-app/reminders in the same commit'])
+  assert.deepEqual(warnings, [])
+})
+
+test('a line of this repository with its label is left as it is', async () => {
+  const w = world()
+  await run(w).result
+  assert.ok(!w.commits[0].fileChanges.additions.some((a) => a.path === 'ownership.yml'))
+  assert.doesNotMatch(w.commits[0].message.body, /ownership/)
+})
+
+test('without ownership.yml, or with one that is not of the grammar or not readable, nothing is written', async () => {
+  const cases = [
+    [{ ownership: null }, 'octolab/changelog: ownership.yml is missing; every showcase holds its names in it'],
+    [{ ownership: 'reminders: 1477481831\n' }, 'octolab/changelog: ownership.yml:1: expected <name>: {"<repository id>": "owner/repo"}'],
+    [{ ownership: `zeta: {"6": "acme/zeta"}\nreminders: {"${CALLER_ID}": "${CALLER}"}\n` }, 'octolab/changelog: ownership.yml:2: reminders is out of order; lines are sorted by name'],
+    [{ ownershipError: Object.assign(new Error('GET ownership.yml: 500'), { status: 500 }) }, 'octolab/changelog: ownership.yml could not be read (500); run the job again'],
+  ]
+  for (const [over, message] of cases) {
+    const w = world(over)
+    await assert.rejects(run(w).result, (err) => err instanceof RefusedError && err.message === message)
+    assert.equal(w.commits.length, 0)
+    await assert.rejects(run(world(over), { dryRun: true }).result, RefusedError)
+  }
+})
+
+test('another name of the same repository, a broken file under a name with its line, or the same repository are no conflict', async () => {
+  // one repository may hold several projects: reminders-web is the caller's too
+  const ownership = `reminders: {"${CALLER_ID}": "${CALLER}"}\nreminders-web: {"${CALLER_ID}": "${CALLER}"}\n`
   const records = {
-    'reminders-web': { '2026-10-04-v1.0.0.json': recordOf({ kind: 'release', project: { name: 'reminders-web' }, repository_id: 7 }) },
+    'reminders-web': { '2026-10-04-v1.0.0.json': recordOf({ kind: 'release', project: { name: 'reminders-web' }, repository_id: CALLER_ID }) },
     reminders: {
       '2026-10-05-broken.json': Buffer.from('not json'),
       '2026-11-30-v0.1.0.json': recordOf({ kind: 'release', project: { name: 'reminders' }, repository_id: CALLER_ID }),
       '2026-11-30-v0.1.0.png': png(1200, 630),
     },
   }
-  const w = world({ records })
+  const w = world({ records, ownership })
   assert.equal((await run(w).result).decision, 'publish')
   assert.equal(w.commits.length, 1)
+  // and a third project of it is claimed beside them
+  const v = world({ records, ownership })
+  await run(v, { project: 'reminders-cli' }).result
+  const own = v.commits[0].fileChanges.additions.find((a) => a.path === 'ownership.yml')
+  assert.equal(Buffer.from(own.contents, 'base64').toString('utf8'), ['reminders', 'reminders-cli', 'reminders-web'].map((n) => `${n}: {"${CALLER_ID}": "${CALLER}"}\n`).join(''))
 })
 
-test('the gate and the holder of the name are read again on every attempt', async () => {
-  const w = world({ stale: 1, onStale: (x) => (x.variables = [{ name: 'PUB_CHANGELOG', value: '{}' }]) })
-  await assert.rejects(run(w).result, /does not admit reminders/)
+test('the gate and ownership.yml are read again on every attempt', async () => {
+  const w = world({ stale: 1, onStale: (x) => (x.variables = gate({})) })
+  await assert.rejects(run(w).result, /does not admit tact-app\/reminders/)
   assert.equal(w.commits.length, 0)
 
-  const v = world({
-    stale: 1,
-    onStale: (x) => (x.records.reminders = { '2026-12-03-started.json': recordOf({ kind: 'milestone', project: { name: 'reminders' }, repository_id: 7 }) }),
-  })
-  await assert.rejects(run(v).result, /holds announcements of reminders from another repository/)
+  // another repository claimed the name while main moved
+  const v = world({ ownership: '', stale: 1, onStale: (x) => (x.ownership = 'reminders: {"7": "octolab/reminders"}\n') })
+  await assert.rejects(run(v).result, /reminders is held by octolab\/reminders \(repository 7\)/)
   assert.equal(v.commits.length, 0)
+
+  // the file went away
+  const u = world({ stale: 1, onStale: (x) => (x.ownership = null) })
+  await assert.rejects(run(u).result, /ownership.yml is missing/)
+
+  // another name was claimed meanwhile: the claim keeps it
+  const t = world({ ownership: '', stale: 1, onStale: (x) => (x.ownership = 'alpha: {"5": "acme/alpha"}\n') })
+  await run(t).result
+  const own = t.commits[0].fileChanges.additions.find((a) => a.path === 'ownership.yml')
+  assert.equal(Buffer.from(own.contents, 'base64').toString('utf8'), `alpha: {"5": "acme/alpha"}\nreminders: {"${CALLER_ID}": "${CALLER}"}\n`)
 })
 
 test('a website the schema would refuse is left out with a warning; such a notes-url is a usage error', async () => {
@@ -351,14 +562,15 @@ test('a website the schema would refuse is left out with a warning; such a notes
   await assert.rejects(run(world(), { notesUrl: 'https:///{tag}' }).result, (err) => err.constructor.name === 'UsageError')
 })
 
-test('a failed read of an announcement of the name refuses with a fixed message', async () => {
+test('a failed read of an announcement of a name to claim refuses with a fixed message', async () => {
   const file = '2026-10-04-private-roadmap.json'
   for (const status of [403, 500, 0]) {
     const w = world({
+      ownership: '',
       records: { reminders: { [file]: recordOf({ kind: 'milestone', project: { name: 'reminders' }, repository_id: CALLER_ID }) } },
       recordError: { reminders: Object.assign(new Error(`GET /repos/${CATALOG}/contents/history/reminders/${file}?ref=head0: ${status}`), { status }) },
     })
-    await assert.rejects(run(w).result, (err) => err instanceof RefusedError && !err.message.includes('roadmap') && /the announcements of the name reminders could not be read/.test(err.message))
+    await assert.rejects(run(w).result, (err) => err instanceof RefusedError && !err.message.includes('roadmap') && /the announcements of reminders could not be read/.test(err.message))
     assert.equal(w.commits.length, 0)
   }
 })

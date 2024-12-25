@@ -37,7 +37,7 @@ const CHECKS = [
   ['📅', 'the card from the description on GitHub'],
   ['#ChangelogVersion', 'cue vet of the announcement'],
   ['hugs.json', 'acme/changelog takes contract 1'],
-  ['PUB_CHANGELOG', 'acme/changelog admits reminders'],
+  ['PUB_CHANGELOG', 'acme/changelog admits tact-app/reminders'],
 ]
 
 const DIR = 'history/reminders'
@@ -65,7 +65,7 @@ export function ReleaseStage() {
           <div className="cl-job cl-beat" style={{ '--d': 2 }}>
             <span className="cl-job-dot" aria-hidden="true" />
             <span><b>changelog</b> · Announcing the release</span>
-            <small>uses: octomation/changelog-action@v0.2.2</small>
+            <small>uses: octomation/changelog-action@v0.3.0</small>
           </div>
         </section>
 
@@ -98,7 +98,7 @@ export function ReleaseStage() {
       </div>
 
       <div className="cl-goget">
-        <p className="cl-beat" key={`up-${run}`} style={{ '--d': 9.2 }}><b>Written-by:</b> octomation/changelog-action@v0.2.2</p>
+        <p className="cl-beat" key={`up-${run}`} style={{ '--d': 9.2 }}><b>Written-by:</b> octomation/changelog-action@v0.3.0</p>
         <p className="cl-beat cl-term-out" key={`done-${run}`} style={{ '--d': 9.8 }}>decision=publish changed=true</p>
         <button type="button" className="cl-replay" onClick={() => setRun(run + 1)}>Run it again <span aria-hidden="true">↻</span></button>
       </div>
@@ -124,7 +124,7 @@ export function JobFigure() {
         {'  '}{k('steps')}:{'\n'}
         {'    '}- {k('id')}: changelog {c('# the App, for the changelog repository')}{'\n'}
         {'      '}{k('uses')}: {s('actions/create-github-app-token@v3.4.0')}{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/changelog-action@v0.2.2')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/changelog-action@v0.3.0')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
         <span className="hl">{'        '}{k('token')}: {'${{ steps.changelog.outputs.token }}'}</span>{'\n'}
         <span className="hl">{'        '}{k('catalog-repository')}: acme/changelog</span>{'\n'}
@@ -135,19 +135,19 @@ export function JobFigure() {
   )
 }
 
-/* ——— The gate: the changelog repository admits a project ——— */
+/* ——— The gate: the changelog repository admits a repository ——— */
 
 export function GateFigure() {
   return (
     <div className="cl-decide">
       <div className="cl-decide-run">
-        <p className="cl-decide-state">acme › Settings › Variables › <b>PUB_CHANGELOG</b> = {'{"site":123456789}'}, shared with acme/changelog alone. A new project, tool, is not in it.</p>
+        <p className="cl-decide-state">acme › Settings › Variables › <b>PUB_CHANGELOG</b> = {'{"123456789": "acme/site"}'}, shared with acme/changelog alone. A new repository, acme/tool, is not in it.</p>
         <div className="cl-annotation is-fail">
           <b>✕ Announcing the release</b>
-          <code>{'::error::acme/changelog does not admit tool from acme/tool. The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf \'%s\' "$v" | jq -ce --arg p tool --argjson id "$id" \'. + {($p): $id}\')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" \'.[$p] == $id\'. Then run the job again.'}</code>
+          <code>{'::error::acme/changelog does not admit acme/tool (repository 987654321). The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf \'%s\' "$v" | jq -ce --arg id "$id" --arg r acme/tool \'if type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string") then . + {($id): $r} else error("PUB_CHANGELOG is not of the form {\\"<repository id>\\": \\"owner/repo\\"}, the earlier form perhaps; rewrite it first") end\')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg id "$id" \'.[$id] != null\'. Then run the job again.'}</code>
         </div>
         <div className="cl-annotation is-log"><code>$ gh run rerun 1234567890 --failed</code></div>
-        <p className="cl-decide-result">Nothing was written. The owner runs the printed command once, with their own gh; it reads the variable back to see the entry survived. The rerun announces the release.</p>
+        <p className="cl-decide-result">Nothing was written. The owner runs the printed command once, with their own gh; it adds the pair of the id and acme/tool and reads the variable back to see the key survived. The rerun announces the release.</p>
       </div>
     </div>
   )
@@ -246,7 +246,7 @@ export function RecordFigure() {
         <span className="hl">{'  '}{k('"description"')}: {s('"Track active deadlines in a local Markdown vault."')},</span>{'\n'}
         {'  '}{k('"links"')}: {'{'} {k('"release"')}: {s('"https://github.com/…/v0.1.1"')}, … {'}'},{'\n'}
         {'  '}{k('"thumb"')}: {s('"2026-12-03-v0.1.1.png"')},{'\n'}
-        {'  '}{k('"written_by"')}: {s('"octomation/changelog-action@v0.2.2"')},{'\n'}
+        {'  '}{k('"written_by"')}: {s('"octomation/changelog-action@v0.3.0"')},{'\n'}
         {'  '}{k('"neighbors"')}: []{'\n'}
         {'}'}
       </pre>

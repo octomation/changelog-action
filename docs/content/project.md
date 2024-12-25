@@ -17,15 +17,15 @@ The note lives at `docs/content/changelog/vX.Y.Z.md`, or at the path given by th
 - **`description`** is one line of at most 400 characters; runs of whitespace collapse to one space. Without it, the announcement's `description` is `null`.
 - **The body** is not announced: the announcement links to the GitHub release, and to the note itself through `notes-url` when the project's site shows it.
 
-The note of changelog-action v0.2.2 is an example:
+The note of changelog-action v0.3.0 is an example:
 
 ```md
 ---
-title: v0.2.2 — Announcements in the contract of Hugs.
-description: An announcement is history/<project>/<day>-<key>.json of the Hugs contract number 1, with the links of the other channels of the release as neighbors; publish writes only into a changelog repository whose hugs.json accepts it, and command link gives the facts of the changelog channel.
+title: v0.3.0 — The gate admits repositories by id.
+description: PUB_CHANGELOG is now an object of repository id to owner/repo and admits a repository to publish, whatever project it announces; ownership.yml of the changelog repository binds each name to one repository, and its check reads no variable.
 ---
 
-# v0.2.2 — Announcements in the contract of Hugs.
+# v0.3.0 — The gate admits repositories by id.
 ```
 
 Check the note and the picture before the release exists with the action's own [`command: check`](/reference/#command-check) in the release workflow: it builds the announcement the release would get and checks it as the publication will, so that the announcement is never refused after the release is out. A project's own release check can also refuse a slogan over 48 characters before the tag.
@@ -60,7 +60,7 @@ The card is read at every release, so the announcement keeps the card as it was 
 
 ## Admission
 
-The changelog repository must admit the project by its `PUB_CHANGELOG`: see [The changelog repository](/changelog-repository/#the-gate). The project's name there is the `project` input, or the repository's name; when the name belongs to another repository, set `project`.
+The changelog repository must admit the project's repository by its id in `PUB_CHANGELOG`: see [The changelog repository](/changelog-repository/#the-gate). The project's name there is the `project` input, or the repository's name; the gate does not hold it. [`ownership.yml`](/changelog-repository/#ownershipyml) of the changelog repository does: the first publication claims a free name, and a name whose line is another repository's is refused, so set `project`. `command: check` with `catalog-repository` tells which it is before the release.
 
 ## The changelog job
 
@@ -74,5 +74,5 @@ For an agent that brings an existing project onto the action:
 2. Make sure the repository description on GitHub reads `<emoji> <what it is>`.
 3. Check the note and the picture with `command: check` before the release is created, and make the project's release check refuse a slogan over 48 characters.
 4. Add the `changelog` job to the release workflow, as in the quick start.
-5. Ask the owner to admit the project to `PUB_CHANGELOG`.
+5. Ask the owner to admit the repository to `PUB_CHANGELOG`.
 6. In AGENTS.md, replace any manual announcement step with a pointer to this page.

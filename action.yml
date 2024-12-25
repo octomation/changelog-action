@@ -6,10 +6,11 @@ description: >-
   of the release note, its description, the card from the repository's
   description on GitHub) and the links of the other channels of the release,
   checked against the contract of Hugs and committed once the changelog
-  repository admits the project. Run it from the release workflow after the
-  release is published; command check runs the same on the note and the
-  picture of the workspace before the release exists, and command link gives
-  the other channels of the release the link of the changelog.
+  repository admits the publishing repository. Run it from the release
+  workflow after the release is published; command check runs the same on
+  the note and the picture of the workspace before the release exists, and
+  command link gives the other channels of the release the link of the
+  changelog.
 author: OctoLab
 
 branding:
@@ -21,7 +22,9 @@ inputs:
     description: >-
       publish announces a published release; check builds the record a
       release would get from the note and the picture of the workspace and
-      checks it, before the release exists, with no changelog repository;
+      checks it, before the release exists, with no token of a changelog
+      repository, and with catalog-repository says where the project's name
+      stands in its ownership.yml;
       link prints the link of the changelog channel for the other channels of
       the release (#ChangelogRef): the changelog repository, the project's
       name there, the tag, the note on the project's site and its slogan,
@@ -31,13 +34,16 @@ inputs:
   token:
     description: >-
       Token with contents write access to the changelog repository; it also
-      reads its hugs.json and the organization variable PUB_CHANGELOG that
-      admits projects to it. Needed by publish.
+      reads its hugs.json and the organization variable PUB_CHANGELOG, the
+      gate that admits repositories to publish into it by their id. Needed
+      by publish.
     required: false
   catalog-repository:
     description: >-
       The changelog repository to publish into, owner/name: a showcase whose
-      hugs.json has type changelog. Needed by publish and link.
+      hugs.json has type changelog. Needed by publish and link; with check it
+      reads the ownership.yml of the changelog repository and says whether
+      the project's name is the repository's, free or held by another.
     required: false
   project:
     description: >-

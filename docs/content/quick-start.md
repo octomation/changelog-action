@@ -36,7 +36,7 @@ Set the description of the repository on GitHub to `<emoji> <what it is>`, such 
 
 ## 4. The admission
 
-The changelog repository admits a project by an organization variable, `PUB_CHANGELOG`, a JSON object of project name to repository id. Ask its owner to add the project. If you skip this step, the first run is refused and prints the command the owner runs; see [A changelog repository refused the announcement](/troubleshooting/#the-changelog-repository-does-not-admit-the-project).
+The changelog repository admits a repository by an organization variable, `PUB_CHANGELOG`, a JSON object of repository id to `owner/repo`, such as `{"1480960522": "octomation/changelog-action"}`. Ask its owner to add your repository. If you skip this step, the first run is refused and prints the command the owner runs; see [A changelog repository refused the announcement](/troubleshooting/#the-changelog-repository-does-not-admit-the-repository).
 
 The project also needs the key of the GitHub App that is installed on the changelog repository, as two secrets: here `RELEASER_CLIENT_ID` and `RELEASER_KEY`. The owner of the changelog repository provides them, usually as organization secrets; see [Set up](/changelog-repository/#set-up).
 
@@ -80,7 +80,7 @@ jobs:
           owner: <owner of the changelog repository>
           repositories: <its name>
       - name: Announce the release
-        uses: octomation/changelog-action@v0.2.2
+        uses: octomation/changelog-action@v0.3.0
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: <owner>/<changelog repository>

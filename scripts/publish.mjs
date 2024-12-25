@@ -9,9 +9,11 @@
 import { placeOf, placeProblems } from './check.mjs'
 import { ensureCue } from './cue.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
-import { admitted } from './gate.mjs'
+import { annotation, TITLE } from './attention.mjs'
+import { admitted, VARIABLE } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
 import { neighborsOf } from './neighbors.mjs'
+import { FILE as OWNERSHIP, heldBy, MISSING, parse as parseOwnership, serialize } from './ownership.mjs'
 import { cardOf, checkPicture, readNote } from './note.mjs'
 import {
   canonical, kindOf, matchesKey, NAME, picturePath, plainURL, PRERELEASE, RECORD_EXT, recordPath, releaseRecord, ROOT, STABLE, toSecond, TYPE,
@@ -155,23 +157,45 @@ async function readRecord(rest, catalog, project, file, head) {
   }
 }
 
-// nameHolder finds the repository that holds a project's name in the
-// changelog repository: the repository_id of the first announcement under
-// history/<project>/, of any kind and by any writer, whose project.name is
-// the project; null when none has it. A failed read refuses with a fixed
-// message: nothing of a private changelog repository reaches the public log
-// but the decision.
-async function nameHolder(rest, catalog, head, files, project) {
+// readOwnership reads ownership.yml of the changelog repository at a commit:
+// its names, a Map, or a refusal. It fails closed: a file that is missing,
+// not a file, unreadable or not of the grammar refuses, with the messages of
+// the check; nothing is claimed in a file the action cannot read.
+async function readOwnership(rest, catalog, head) {
+  let bytes
+  try {
+    bytes = await fileAt(rest, catalog, OWNERSHIP, head)
+  } catch (err) {
+    refuse(`${catalog}: ${OWNERSHIP} could not be read (${Number(err?.status) || 'no response'}); run the job again`)
+  }
+  if (bytes === null) refuse(`${catalog}: ${MISSING}`)
+  if (bytes === DIRECTORY) refuse(`${catalog}: ${OWNERSHIP} is not a file; the owner has to look at it`)
+  const { names, error } = parseOwnership(bytes.toString('utf8'))
+  if (error) refuse(`${catalog}: ${error}`)
+  return names
+}
+
+// otherHolder reads every announcement under history/<project>/ before a
+// name is claimed: a record of another repository id means the showcase is
+// inconsistent, records without the line of their name, and the claim
+// refuses. A read that fails, or a file that is not an announcement with a
+// repository id, refuses too. The messages are fixed: nothing of a private
+// changelog repository reaches the public log but the decision.
+async function otherHolder(rest, catalog, head, files, project, id) {
   for (const file of files.filter((f) => f.endsWith(RECORD_EXT))) {
     let record
     try {
       ;({ record } = await readRecord(rest, catalog, project, file, head))
     } catch (err) {
-      refuse(`${catalog}: the announcements of the name ${project} could not be read (${Number(err?.status) || 'no response'}); run the job again`)
+      refuse(`${catalog}: the announcements of ${project} could not be read (${Number(err?.status) || 'no response'}); run the job again`)
     }
-    if (record?.project?.name === project) return record.repository_id
+    if (!Number.isSafeInteger(record?.repository_id)) {
+      refuse(`${catalog}: ${ROOT}/${project}/${file} is not a readable announcement, and ${project} has no line in ${OWNERSHIP}; the showcase is broken, and the owner fixes it first`)
+    }
+    if (record.repository_id !== id) {
+      refuse(`${catalog}: ${ROOT}/${project}/ holds announcements of another repository, but ${project} has no line in ${OWNERSHIP}; the showcase is broken, and the owner fixes it first`)
+    }
   }
-  return null
 }
 
 // --- publish ------------------------------------------------------------------------
@@ -254,9 +278,10 @@ export async function build(opts, deps = {}) {
 // the API clients, cue, logging and waiting in tests.
 export async function publish(opts, deps = {}) {
   const log = deps.log || console.log
-  const esc = (m) => String(m).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
-  const notice = deps.notice || ((m) => log(`::notice::${esc(m)}`))
-  const warn = deps.warn || ((m) => log(`::warning::${esc(m)}`))
+  // a warning asks the owner or a maintainer to do something, a notice
+  // only informs (scripts/attention.mjs)
+  const notice = deps.notice || ((m) => log(annotation('notice', m)))
+  const warn = deps.warn || ((m, o = {}) => log(annotation('warning', m, o.title || TITLE)))
   const wait = deps.wait || sleep
   const { catalog, callerRepository: caller, sourceTag: tag } = opts
   if (!REPOSITORY.test(caller || '')) throw new UsageError(`the caller repository ${caller} is not owner/name`)
@@ -309,21 +334,39 @@ export async function publish(opts, deps = {}) {
   if (thumb) log(`${picture}: ${thumb.length} bytes`)
 
   // every attempt decides again at the head the commit goes on: the
-  // showcase, the gate, the holder of the name, the announcement of the tag
+  // showcase, the gate, the line of the name in ownership.yml, the
+  // announcement of the tag
+  // a claim and a rewrite are noticed once, whatever the attempts
+  let relabeled = false
+  let claimed = false
   for (let attempt = 1; ; attempt++) {
     const head = await headOf(cat.rest, catalog)
 
     const showcase = await showcaseProblem(cat.rest, catalog, head)
     if (showcase) refuse(showcase)
 
-    const gate = await admitted({ rest: cat.rest, catalog, project, repository: caller, repositoryId: record.repository_id })
+    const gate = await admitted({ rest: cat.rest, catalog, repository: caller, repositoryId: record.repository_id })
     if (gate.status !== 'admitted') refuse(gate.reason)
-    log(`${catalog} admits ${project} from ${caller}`)
+    log(`${catalog} admits ${caller}`)
+    if (gate.notice && attempt === 1) warn(gate.notice, { title: VARIABLE, command: gate.command })
 
+    // the name is the changelog repository's rule, not the gate's:
+    // ownership.yml binds it to one repository by id. A line of another
+    // repository refuses; no line is claimed in the same commit as the
+    // announcement; a label that no longer names this repository is
+    // rewritten on the way.
+    const names = await readOwnership(cat.rest, catalog, head)
     const files = await projectFiles(cat.rest, catalog, head, project)
-    const holder = await nameHolder(cat.rest, catalog, head, files, project)
-    if (holder !== null && holder !== record.repository_id) {
-      refuse(`${catalog} holds announcements of ${project} from another repository, not ${caller}; a name in a changelog belongs to one repository for good: set the project input to another name`)
+    const line = names.get(project)
+    let ownership = null
+    if (line && line.id !== record.repository_id) refuse(`${catalog}: ${heldBy(project, line)}`)
+    if (!line) {
+      await otherHolder(cat.rest, catalog, head, files, project, record.repository_id)
+      names.set(project, { id: record.repository_id, label: record.repository })
+      ownership = { text: serialize(names), body: `Claims ${project} for ${record.repository} in ${OWNERSHIP}.` }
+    } else if (line.label !== record.repository) {
+      names.set(project, { id: record.repository_id, label: record.repository })
+      ownership = { text: serialize(names), body: `Rewrites the label of ${project} in ${OWNERSHIP} to ${record.repository}.` }
     }
 
     const same = files.filter((f) => matchesKey(f, tag))
@@ -339,21 +382,37 @@ export async function publish(opts, deps = {}) {
       }
       if (!current.equals(bytes)) warn(`${held} differs from this run's announcement; it stays as it is`)
       notice(`${catalog} already announces ${project} ${tag}`)
-      return done('unchanged', { path: held, commit: head })
+      // a rerun of an announced release whose name has no line claims it,
+      // in a commit of its own, so that the showcase passes its check again;
+      // every announcement of the name is this repository's (otherHolder)
+      if (line) return done('unchanged', { path: held, commit: head })
+      if (!claimed) notice(`${catalog}: ${project} has no line in ${OWNERSHIP}; this run claims it for ${record.repository} in a commit of its own`)
+      claimed = true
+      if (opts.dryRun) return done('unchanged', { path: held })
+    } else {
+      if (!line && !claimed) notice(`${catalog}: ${project} has no line in ${OWNERSHIP}; this publication claims it for ${record.repository}`)
+      if (!line) claimed = true
+      else if (ownership && !relabeled) notice(`${OWNERSHIP} of ${catalog} names ${line.label} for ${project}; the line is rewritten to ${record.repository} in the same commit`)
+      if (line && ownership) relabeled = true
+      if (opts.dryRun) return done('publish', { path })
     }
-    if (opts.dryRun) return done('publish', { path })
+    const claimOnly = same.length === 1
 
-    const additions = [{ path, contents: bytes.toString('base64') }]
-    if (thumb) additions.push({ path: picture, contents: thumb.toString('base64') })
+    const additions = claimOnly ? [] : [{ path, contents: bytes.toString('base64') }]
+    if (thumb && !claimOnly) additions.push({ path: picture, contents: thumb.toString('base64') })
+    if (ownership) additions.push({ path: OWNERSHIP, contents: Buffer.from(ownership.text).toString('base64') })
+    const message = claimOnly
+      ? { headline: `chore(changelog): claim ${project} in ${OWNERSHIP}`, body: [`${ownership.body} ${ROOT}/${project}/ holds its announcements, and the name had no line.`, '', `Written-by: ${opts.writtenBy}`].join('\n') }
+      : {
+          headline: `chore(changelog): announce ${project} ${tag}`,
+          body: [record.slogan, '', ...(ownership ? [ownership.body, ''] : []), `Source: ${record.repository}@${record.sha}`, `Written-by: ${opts.writtenBy}`].join('\n'),
+        }
     let created
     try {
       const data = await cat.graphql(CREATE_COMMIT, {
         input: {
           branch: { repositoryNameWithOwner: catalog, branchName: 'main' },
-          message: {
-            headline: `chore(changelog): announce ${project} ${tag}`,
-            body: [record.slogan, '', `Source: ${record.repository}@${record.sha}`, `Written-by: ${opts.writtenBy}`].join('\n'),
-          },
+          message,
           expectedHeadOid: head,
           fileChanges: { additions },
         },
@@ -365,6 +424,10 @@ export async function publish(opts, deps = {}) {
       log(`main moved while publishing (attempt ${attempt}); retrying`)
       await wait(backoff(attempt))
       continue
+    }
+    if (claimOnly) {
+      log(`claimed ${project} in ${OWNERSHIP} in ${created.oid}`)
+      return done('unchanged', { changed: true, path: `${ROOT}/${project}/${same[0]}`, commit: created.oid })
     }
     log(`published ${path} in ${created.oid}`)
     return done('publish', { changed: true, path, commit: created.oid })

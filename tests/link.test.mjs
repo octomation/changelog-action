@@ -148,7 +148,7 @@ test('a slogan a neighbour would refuse is null, the rest stays', async () => {
   const r = await run({}, { files: { 'docs/content/changelog/v0.1.1.md': note } })
   assert.equal(r.code, 0, r.logs.join('\n'))
   assert.equal(r.file, `${JSON.stringify({ ...LINK, slogan: null })}\n`)
-  assert.ok(r.logs.some((l) => /^::warning::.*the link goes without it/.test(l)), r.logs.join('\n'))
+  assert.ok(r.logs.some((l) => /^::warning title=changelog-action::.*the link goes without it/.test(l)), r.logs.join('\n'))
   assert.equal(linkSlogan('Deadline windows'), true)
   assert.equal(linkSlogan('.'), false)
   assert.equal(linkSlogan('Non\u00a0breaking'), false)

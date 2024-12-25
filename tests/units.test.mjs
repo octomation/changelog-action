@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +7,7 @@ import { test } from 'node:test'
 
 import { main } from '../scripts/action.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
-import { decide, registration, registryOf, sharing } from '../scripts/gate.mjs'
+import { decide, MERGE, registration, registryOf, sharing } from '../scripts/gate.mjs'
 import { cardOf, checkPicture, frontMatter, heading, readNote, sloganOf } from '../scripts/note.mjs'
 import { canonical, matchesKey, releaseRecord, toSecond } from '../scripts/record.mjs'
 import { vet } from '../scripts/schema.mjs'
@@ -70,32 +71,64 @@ test('toSecond drops fractions and keeps UTC', () => {
   assert.equal(toSecond('2026-12-03T12:12:44+03:00'), '2026-12-03T09:12:44Z')
 })
 
-test('gate: registry parsing and decisions', () => {
-  assert.deepEqual(registryOf('{"a":1}'), { registry: { a: 1 } })
-  assert.match(registryOf('[1]').error, /not a JSON object/)
-  assert.match(registryOf('{"a":"1"}').error, /not a repository id/)
-  assert.deepEqual(decide({ a: 1 }, { project: 'a', repositoryId: 1 }), { admitted: true })
-  assert.deepEqual(decide({ a: 1 }, { project: 'a', repositoryId: 2 }), { admitted: false, why: 'taken' })
-  assert.deepEqual(decide({}, { project: 'a', repositoryId: 1 }), { admitted: false, why: 'unknown' })
+test('gate: the form {"<repository id>": "owner/repo"}, fail closed', () => {
+  assert.deepEqual(registryOf('{"1480960522":"octomation/changelog-action"}'), { registry: { 1480960522: 'octomation/changelog-action' } })
+  assert.deepEqual(registryOf('{}'), { registry: {} })
+  assert.equal(registryOf('secret=1').error, 'PUB_CHANGELOG is not valid JSON')
+  for (const value of ['[1]', 'null', '1', '"x"']) assert.equal(registryOf(value).error, 'PUB_CHANGELOG is not a JSON object; the gate is {"<repository id>": "owner/repo"}', value)
+  // the earlier form, project name to id, gets a fixed message
+  const key = 'PUB_CHANGELOG: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}'
+  assert.equal(registryOf('{"reminders":1477481831}').error, key)
+  for (const k of ['0', '01', '-1', '1.5', ' 1', '9007199254740993', 'x/y']) assert.equal(registryOf(JSON.stringify({ [k]: 'o/r' })).error, key, k)
+  const value = 'PUB_CHANGELOG: a value is not an owner/repo string; the gate is {"<repository id>": "owner/repo"}'
+  for (const v of [1477481831, null, true, ['o/r'], { o: 'r' }, '', 'o', 'o/r/x', 'o/ r', 'https://github.com/o/r']) {
+    assert.equal(registryOf(JSON.stringify({ 1: v })).error, value, JSON.stringify(v))
+  }
+  // no key or value of the registry reaches a message
+  for (const v of ['{"secret":1}', '{"1":"secret"}', '{"1":7,"secret":"x"}']) assert.ok(!registryOf(v).error.includes('secret'), v)
+})
+
+test('gate: admitted by the id alone; the value only brings a notice', () => {
+  const registry = { 1477481831: 'tact-app/reminders' }
+  assert.deepEqual(decide(registry, { repositoryId: 1477481831, repository: 'tact-app/reminders' }), { admitted: true, stale: false })
+  assert.deepEqual(decide(registry, { repositoryId: 1477481831, repository: 'Tact-App/Reminders' }), { admitted: true, stale: false })
+  assert.deepEqual(decide(registry, { repositoryId: 1477481831, repository: 'octolab/reminders' }), { admitted: true, stale: true })
+  // the value names the caller, but another id is not admitted
+  assert.deepEqual(decide(registry, { repositoryId: 7, repository: 'tact-app/reminders' }), { admitted: false })
+  assert.deepEqual(decide({}, { repositoryId: 1477481831, repository: 'tact-app/reminders' }), { admitted: false })
+})
+
+test('gate: the commands that admit a repository and share the variable', () => {
   // the value goes back with PATCH, which never narrows the sharing
   assert.equal(
-    registration({ catalog: 'o/r', project: 'p', repository: 'x/p' }),
+    registration({ catalog: 'o/r', repository: 'x/p' }),
     `id="$(gh api repos/x/p -q .id)" && v="$(gh variable get PUB_CHANGELOG --org o)" ` +
-      `&& v="$(printf '%s' "$v" | jq -ce --arg p p --argjson id "$id" '. + {($p): $id}')" ` +
+      `&& v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r x/p '${MERGE}')" ` +
       `&& gh api -X PATCH orgs/o/actions/variables/PUB_CHANGELOG -f value="$v" ` +
-      `&& gh variable get PUB_CHANGELOG --org o | jq -e --arg p p --argjson id "$id" '.[$p] == $id'`,
+      `&& gh variable get PUB_CHANGELOG --org o | jq -e --arg id "$id" '.[$id] != null'`,
   )
   // the first one creates the variable, which POST refuses when it exists
   assert.equal(
-    registration({ catalog: 'o/r', project: 'p', repository: 'x/p', first: true }),
+    registration({ catalog: 'o/r', repository: 'x/p', first: true }),
     `id="$(gh api repos/x/p -q .id)" && cid="$(gh api repos/o/r -q .id)" ` +
-      `&& v="$(jq -cn --arg p p --argjson id "$id" '{($p): $id}')" ` +
+      `&& v="$(jq -cn --arg id "$id" --arg r x/p '{($id): $r}')" ` +
       `&& gh api -X POST orgs/o/actions/variables -f name=PUB_CHANGELOG -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" ` +
-      `&& gh variable get PUB_CHANGELOG --org o | jq -e --arg p p --argjson id "$id" '.[$p] == $id'`,
+      `&& gh variable get PUB_CHANGELOG --org o | jq -e --arg id "$id" '.[$id] != null'`,
   )
   assert.equal(sharing('o/r'), 'gh api -X PUT orgs/o/actions/variables/PUB_CHANGELOG/repositories/$(gh api repos/o/r -q .id)')
-  assert.match(registryOf('secret=1').error, /^PUB_CHANGELOG is not valid JSON$/)
-  assert.ok(!registryOf('{"secret":"x"}').error.includes('secret'))
+})
+
+test('gate: the command that admits a repository never writes a gate of mixed form', { skip: spawnSync('jq', ['--version']).error ? 'no jq' : false }, () => {
+  const merge = (value) => spawnSync('jq', ['-ce', '--arg', 'id', '42', '--arg', 'r', 'x/p', MERGE], { input: value, encoding: 'utf8' })
+  assert.deepEqual(JSON.parse(merge('{}').stdout), { 42: 'x/p' })
+  assert.deepEqual(JSON.parse(merge('{"7":"a/b","42":"x/old"}').stdout), { 7: 'a/b', 42: 'x/p' })
+  // a gate of the earlier form, or one with a name key among the ids, is left as it is: jq fails, so the PATCH never runs
+  for (const value of ['{"reminders":1477481831}', '{"7":"a/b","reminders":7}', '[]', '"x"']) {
+    const r = merge(value)
+    assert.notEqual(r.status, 0, value)
+    assert.equal(r.stdout, '', value)
+    assert.match(r.stderr, /PUB_CHANGELOG is not of the form \{"<repository id>": "owner\/repo"\}, the earlier form perhaps; rewrite it first/, value)
+  }
 })
 
 // common is a hand-written announcement without a release, the kind aside.
@@ -180,6 +213,50 @@ test('the entry point passes the released commit only on a tag, and writes the o
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a warning is an annotation with its topic and a bullet of Needs attention, first in the summary; a notice is not', async () => {
+  const { clients, world, CALLER, CALLER_ID, CATALOG } = await import('./fake.mjs')
+  const { ensureCue: cueOf } = await import('../scripts/cue.mjs')
+  const cue = await cueOf()
+  const dir = mkdtempSync(join(tmpdir(), 'changelog-main-'))
+  try {
+    const step = async (w, tag) => {
+      const files = { GITHUB_OUTPUT: join(dir, 'out'), GITHUB_STEP_SUMMARY: join(dir, 'summary') }
+      for (const f of Object.values(files)) writeFileSync(f, '')
+      const env = { ...files, GITHUB_REPOSITORY: CALLER, INPUT_TOKEN: 't', 'INPUT_CATALOG-REPOSITORY': CATALOG, 'INPUT_SOURCE-TAG': tag, 'INPUT_DRY-RUN': 'true' }
+      const logs = []
+      const code = await main(env, { ...clients(w), cue, log: (m) => logs.push(m) })
+      return { code, logs, summary: readFileSync(files.GITHUB_STEP_SUMMARY, 'utf8') }
+    }
+    // the gate names the repository by an older name: the owner may update it
+    const r = await step(world({ variables: [{ name: 'PUB_CHANGELOG', value: JSON.stringify({ [CALLER_ID]: 'octolab/reminders-old' }) }] }), 'v0.1.1')
+    assert.equal(r.code, 0, r.logs.join('\n'))
+    const command = registration({ catalog: CATALOG, repository: CALLER })
+    const message = `${CATALOG} admits ${CALLER} by its id, but the value of its key in PUB_CHANGELOG does not name ${CALLER}; the owner may bring it up to date: ${command}`
+    assert.ok(r.logs.includes(`::warning title=PUB_CHANGELOG::${message.replace(/%/g, '%25')}`), r.logs.join('\n'))
+    assert.ok(r.summary.startsWith(`### Needs attention\n\n- **PUB_CHANGELOG**: ${CATALOG} admits ${CALLER} by its id, `), r.summary)
+    assert.ok(r.summary.includes(`may bring it up to date: \`${command}\`\n\n### Changelog\n\n| Project |`), 'the command as a code span, the table after the block')
+    // a prerelease is skipped: a notice, out of the block
+    const pre = await step(world(), 'v0.1.2-rc.1')
+    assert.equal(pre.code, 0)
+    assert.ok(pre.logs.includes('::notice::v0.1.2-rc.1 is a prerelease: only stable releases are announced'), pre.logs.join('\n'))
+    assert.doesNotMatch(pre.summary, /Needs attention/)
+    assert.match(pre.summary, /^### Changelog\n/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('annotations escape their data and the title; the block keeps a command whole', async () => {
+  const { annotation, attentionBlock } = await import('../scripts/attention.mjs')
+  assert.equal(annotation('warning', 'a%b\r\nc: d, e', 'PUB:X,Y%'), '::warning title=PUB%3AX%2CY%25::a%25b%0D%0Ac: d, e')
+  assert.equal(annotation('notice', 'nothing to do'), '::notice::nothing to do')
+  assert.equal(
+    attentionBlock([{ title: 'changelog-action', message: 'run <it> *now*: echo `x`', command: 'echo `x`' }, { title: 'T', message: 'set the input', command: 'gh x' }]),
+    '### Needs attention\n\n- **changelog-action**: run \\<it\\> \\*now\\*: `` echo `x` ``\n- **T**: set the input `gh x`\n\n',
+  )
+  assert.equal(attentionBlock([]), '')
 })
 
 test('the kinds of the action pass #ChangelogProject of the package', async () => {

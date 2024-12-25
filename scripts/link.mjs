@@ -18,6 +18,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+import { annotation, TITLE } from './attention.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { client, encodePath } from './github.mjs'
 import { MAX_SLOGAN, readNote } from './note.mjs'
@@ -57,7 +58,7 @@ function readText(path) {
 // project, note, notesUrl, githubToken.
 export async function link(opts, deps = {}) {
   const log = deps.log || console.log
-  const warn = deps.warn || ((m) => log(`::warning::${m}`))
+  const warn = deps.warn || ((m) => log(annotation('warning', m, TITLE)))
   const { callerRepository: caller, catalog, tag } = opts
   if (!REPOSITORY.test(caller || '')) throw new UsageError(`the caller repository ${caller} is not owner/name`)
   if (!REPOSITORY.test(catalog || '')) throw new UsageError(`catalog-repository ${catalog} is not owner/name; link names the changelog repository the channel publishes into`)

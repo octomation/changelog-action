@@ -4,7 +4,7 @@
 // files. A changelog repository calls it and writes none of these rules
 // itself:
 //
-//   changelog-action check [--root DIR] [--gate required]
+//   changelog-action check [--root DIR]
 //
 // - each history/<project>/<day>-<key>.json against #ChangelogVersion;
 // - history/ holds a directory for each project, and a project directory
@@ -13,10 +13,15 @@
 //   published_at>-<key>, the key being the tag, the milestone or "revived";
 // - thumb is "<day>-<key>.png" exactly when the picture is there, and the
 //   picture is a PNG of 2400x1260 or 1200x630, at most 2 MiB;
-// - one project.name belongs to one repository_id, across all announcements;
-// - with PUB_CHANGELOG in the environment, every announcement that is not
-//   "manual" is admitted for its repository_id; --gate required fails
-//   without it.
+// - ownership.yml at the root parses (scripts/ownership.mjs), every project
+//   with announcements has its line there, and every announcement, "manual"
+//   ones included, is of the repository id of its project's line: the name
+//   is the changelog repository's rule, kept in its own file. A line with no
+//   announcements is a reservation. One repository may hold several
+//   projects.
+//
+// It reads no organization variable: PUB_CHANGELOG admits a repository to
+// publish, and only publish reads it.
 //
 // The rest of the repository, hugs.json and the traces of the previous
 // contract included, is the check of Hugs.
@@ -24,8 +29,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { registryOf, VARIABLE } from './gate.mjs'
 import { checkPicture } from './note.mjs'
+import { FILE as OWNERSHIP, MISSING, parse as parseOwnership, recordProblem } from './ownership.mjs'
 import { dayOf, keyOf, PICTURE_EXT, RECORD_EXT, ROOT, stemOf } from './record.mjs'
 import { VERSION_DEFINITION, vetFiles } from './schema.mjs'
 
@@ -51,28 +56,6 @@ export function placeProblems(project, stem, record, picture) {
   if (record.thumb === null && picture) problems.push(`${file} is there, but thumb is null`)
   if (picture) for (const p of checkPicture(picture)) problems.push(`${file}: ${p}`)
   return problems
-}
-
-// ownerProblem tells whether an announcement takes a name another
-// repository holds: owners maps a name to { id, at } of the first one seen.
-export function ownerProblem(owners, at, record) {
-  const name = record?.project?.name
-  const id = record?.repository_id
-  const owner = owners.get(name)
-  if (!owner) {
-    owners.set(name, { id, at })
-    return null
-  }
-  return owner.id === id ? null : `project ${name} is repository ${owner.id} in ${owner.at}, here ${id}`
-}
-
-// admissionProblem checks an announcement against the registry of the gate:
-// one written by a workflow, not "manual", must be admitted for its id.
-export function admissionProblem(registry, record) {
-  if (record?.written_by === 'manual') return null
-  const name = record?.project?.name
-  if (Object.hasOwn(registry, name) && registry[name] === record?.repository_id) return null
-  return `${VARIABLE} does not admit ${name} from repository ${record?.repository_id}`
 }
 
 const isDir = (path) => statSync(path).isDirectory()
@@ -128,11 +111,43 @@ export function readTree(root) {
   return { records, problems }
 }
 
+// readOwnership reads root/ownership.yml: { names } or { error }.
+export function readOwnership(root) {
+  let text
+  try {
+    text = readFileSync(join(root, OWNERSHIP), 'utf8')
+  } catch (err) {
+    return { error: err.code === 'ENOENT' ? MISSING : `${OWNERSHIP}: not readable: ${err.code || err.message}` }
+  }
+  return parseOwnership(text)
+}
+
+// ownershipProblems checks the announcements against ownership.yml: a
+// project with announcements and no line, once; an announcement of another
+// repository id than its project's line. The project is the directory.
+export function ownershipProblems(root, records) {
+  const { names, error } = readOwnership(root)
+  if (error) return [error]
+  const problems = []
+  const unheld = new Set()
+  for (const r of records) {
+    if (!names.has(r.project)) {
+      if (!unheld.has(r.project)) problems.push(recordProblem(names, r.project, r.record?.repository_id))
+      unheld.add(r.project)
+      continue
+    }
+    // an id that is not one is the schema's problem, reported above
+    const id = r.record?.repository_id
+    if (!Number.isSafeInteger(id)) continue
+    const p = recordProblem(names, r.project, id)
+    if (p) problems.push(`${r.at}: ${p}`)
+  }
+  return problems
+}
+
 // check runs every rule on the announcements under root and returns
-// { problems, records, projects, unchecked }: unchecked counts the
-// announcements not checked against the gate because env has no
-// PUB_CHANGELOG.
-export function check(root, { cue, env = process.env, gate = 'optional', vet = vetFiles } = {}) {
+// { problems, records, projects }.
+export function check(root, { cue, vet = vetFiles } = {}) {
   const { records, problems } = readTree(root)
 
   for (const r of records) for (const p of placeProblems(r.project, r.stem, r.record, r.picture)) problems.push(`${r.at}: ${p}`)
@@ -146,27 +161,7 @@ export function check(root, { cue, env = process.env, gate = 'optional', vet = v
     }
   }
 
-  const owners = new Map()
-  for (const r of records) {
-    const p = ownerProblem(owners, r.at, r.record)
-    if (p) problems.push(`${r.at}: ${p}`)
-  }
-
-  let unchecked = 0
-  const raw = env[VARIABLE]
-  if (raw === undefined || raw === '') {
-    const written = records.filter((r) => r.record?.written_by !== 'manual').length
-    if (gate === 'required') problems.push(`${VARIABLE} is not set, and --gate required needs it`)
-    else unchecked = written
-  } else {
-    const parsed = registryOf(raw)
-    if (parsed.error) problems.push(parsed.error)
-    else {
-      for (const r of records) {
-        const p = admissionProblem(parsed.registry, r.record)
-        if (p) problems.push(`${r.at}: ${p}`)
-      }
-    }
-  }
-  return { problems, records: records.length, projects: owners.size, unchecked }
+  const projects = [...new Set(records.map((r) => r.project))]
+  problems.push(...ownershipProblems(root, records))
+  return { problems, records: records.length, projects: projects.length }
 }

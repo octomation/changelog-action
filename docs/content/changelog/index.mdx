@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action and for the changelog repositories that follow its schema.
 
+<Link href="/changelog/v0.3.0/" className="release-entry">
+  <span className="release-label">v0.3.0 · LATEST</span>
+  <h2>The gate admits repositories by id.</h2>
+  <p>PUB_CHANGELOG is now an object of repository id to owner/repo and admits a repository to publish, whatever project it announces; ownership.yml of the changelog repository binds each name to one repository, and its check reads no variable.</p>
+  <p>Breaking, so a new minor: the owner rewrites PUB_CHANGELOG in the new form, and the changelog repository drops --gate required from its check.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.2.2/" className="release-entry">
-  <span className="release-label">v0.2.2 · LATEST</span>
+  <span className="release-label">v0.2.2 · STABLE</span>
   <h2>Announcements in the contract of Hugs.</h2>
   <p>An announcement is history/&lt;project&gt;/&lt;day&gt;-&lt;key&gt;.json of the Hugs contract number 1, with the links of the other channels of the release as neighbors; publish writes only into a changelog repository whose hugs.json accepts it, and command link gives the facts of the changelog channel.</p>
   <p>Breaking, as a patch of this line: changelog repositories move to the new layout and add hugs.json first; publishers pass links and catalog-repository.</p>

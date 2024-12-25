@@ -11,6 +11,13 @@ export const CATALOG = 'octolab/changelog'
 export const SHA = '0123456789abcdef0123456789abcdef01234567'
 export const TAG = 'v0.1.1'
 
+// GATE is PUB_CHANGELOG that admits the caller: repository id to owner/repo.
+export const GATE = { [CALLER_ID]: CALLER }
+
+// OWNERSHIP is ownership.yml of the changelog repository: the name of the
+// caller is its own.
+export const OWNERSHIP = `reminders: {"${CALLER_ID}": "${CALLER}"}\n`
+
 // SHOWCASE is the hugs.json of the changelog repository.
 export const SHOWCASE = { schema: 1, type: 'changelog', site: 'https://changelog.example.org' }
 
@@ -42,7 +49,7 @@ export function world(over = {}) {
     tagObj: { tag: TAG, object: { type: 'commit', sha: SHA }, verification: { verified: true } },
     release: { draft: false, prerelease: false, published_at: '2026-12-03T09:12:44Z' },
     files: { 'docs/content/changelog/v0.1.1.md': Buffer.from(NOTE), 'docs/public/thumb.png': png(2400, 1260) },
-    variables: [{ name: 'PUB_CHANGELOG', value: JSON.stringify({ reminders: CALLER_ID }) }],
+    variables: [{ name: 'PUB_CHANGELOG', value: JSON.stringify(GATE) }],
     variablesError: null,
     head: 'head0',
     // hugs.json of the changelog repository: an object, or null for none
@@ -50,6 +57,9 @@ export function world(over = {}) {
     showcaseError: null,
     // project directory under history/ → { '<day>-<key>.json': Buffer }
     records: {},
+    // the text of ownership.yml, null for none; ownershipError fails its read
+    ownership: OWNERSHIP,
+    ownershipError: null,
     stale: 0,
     commits: [],
     ...over,
@@ -98,6 +108,11 @@ export function clients(w) {
         const bytes = Buffer.from(typeof w.showcase === 'string' ? w.showcase : JSON.stringify(w.showcase))
         return { type: 'file', encoding: 'base64', content: bytes.toString('base64') }
       }
+      if (p.startsWith(`/repos/${CATALOG}/contents/ownership.yml?ref=`)) {
+        if (w.ownershipError) throw w.ownershipError
+        if (w.ownership === null) return null
+        return { type: 'file', encoding: 'base64', content: Buffer.from(w.ownership).toString('base64') }
+      }
       const m = /^\/repos\/[^/]+\/[^/]+\/contents\/history\/([^/]+)\/(.+)\?ref=/.exec(p)
       if (m) {
         if (w.recordError?.[m[1]]) throw w.recordError[m[1]]
@@ -116,6 +131,9 @@ export function clients(w) {
         throw Object.assign(new Error('stale'), { graphql: [{ type: 'STALE_DATA' }] })
       }
       w.commits.push(input)
+      // the commit lands: ownership.yml as the commit wrote it
+      const own = input.fileChanges.additions.find((a) => a.path === 'ownership.yml')
+      if (own) w.ownership = Buffer.from(own.contents, 'base64').toString('utf8')
       w.head = `commit${w.commits.length}`
       return { createCommitOnBranch: { commit: { oid: w.head, url: `https://github.com/${CATALOG}/commit/${w.head}` } } }
     },

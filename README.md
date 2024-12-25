@@ -46,7 +46,7 @@ jobs:
           owner: <owner of the changelog repository>
           repositories: <its name>
       - name: Announce the release
-        uses: octomation/changelog-action@v0.2.2
+        uses: octomation/changelog-action@v0.3.0
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: <owner>/<changelog repository>
@@ -61,7 +61,7 @@ To announce a tag later, for example one released before the job existed, dispat
 | Input | Default | What it is |
 |:--|:--|:--|
 | `command` | `publish` | `publish` announces a published release; `check` checks the note and the picture before the release exists (below). |
-| `token` | | Writes to the changelog repository and reads its `hugs.json` and `PUB_CHANGELOG`; `publish` only. |
+| `token` | | Writes to the changelog repository and reads its `hugs.json` and `PUB_CHANGELOG`, the gate that admits the publishing repository; `publish` only. |
 | `catalog-repository` | | The changelog repository, `owner/name`, a showcase of type `changelog`; `publish` and `link`. |
 | `project` | the repository name | The project's name in the changelog repository, kebab-case. |
 | `tag` | none | The release tag, `vX.Y.Z`, as `cd.hub.yml` passes it; `source-tag` when empty. |
@@ -86,16 +86,17 @@ Outputs:
 
 ### Check before the release
 
-`command: check` builds the announcement a release would get from the note and the picture of the workspace and the card of the repository on GitHub, and checks it as the announcement will, before the release exists and locks the tag. It needs no changelog repository and no token of one. Give it the inputs of the announcement; a missing or failing picture fails it:
+`command: check` builds the announcement a release would get from the note and the picture of the workspace and the card of the repository on GitHub, and checks it as the announcement will, before the release exists and locks the tag. It needs no token of a changelog repository. Give it the inputs of the announcement; a missing or failing picture fails it. With `catalog-repository` it also reads `ownership.yml` of that changelog repository, in public or with `github-token`, and says whether the project's name is yours, free, or held by another repository, which fails it, as does a file that breaks the grammar; a file it cannot read is a warning `not checked: …`, and a missing one a warning that says so:
 
 ```yaml
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.2.2
+  uses: octomation/changelog-action@v0.3.0
   with:
     command: check
     source-tag: ${{ inputs.tag || github.ref_name }}
     notes-url: https://<project site>/changelog/{tag}/
+    catalog-repository: <owner>/<changelog repository>
 # then: gh release create "$TAG" --title "${{ steps.note.outputs.title }}" --notes-file "${{ steps.note.outputs.body-file }}", through env
 ```
 
@@ -121,7 +122,7 @@ A release may go into several showcases at once: install, brew, vanity, skills a
       # hub:link:changelog v1
       - name: Link changelog
         continue-on-error: true
-        uses: octomation/changelog-action@<sha> # v0.2.2
+        uses: octomation/changelog-action@<sha> # v0.3.0
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
@@ -133,7 +134,7 @@ A release may go into several showcases at once: install, brew, vanity, skills a
 
 The job collects the files of all channels into one JSON array with the step `Merge the links` that every action of the line shares (`jq -c -s '.'` over `.hub-links/*.json`; no file gives `[]`, a broken file fails the step), and passes it to every publication as the input `links`.
 
-`npx github:octomation/changelog-action#v0.2.2 connect --catalog-repository <owner>/<changelog repository> --notes-url https://<project site>/changelog/{tag}/` writes this region between `# hub:links begin` and `# hub:links end`, after the region of `brew` if there is one, else right after the begin marker. The changelog repository is named by whoever connects: the region keeps it, and connect never takes it from another workflow. `--project` names the project when its name in the changelog differs from the repository's. It takes `notes-url`, `project` and `note` from the region or from the announcement step of the release workflow when they are not given; without `notes-url` the region goes without it. The step pins the action by the commit of the tag of its own version, read with `git ls-remote` (an annotated tag peeled to its commit), as `@<sha> # vX.Y.Z`; `--pin <sha>` names the commit instead. Without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and prints a note; the next run with the network pins the commit. A second run changes nothing. A changed region is replaced whole, a newer one is left. Without `cd.hub.yml` it writes the file from the skeleton the hub actions' skills share, with this region only; the job `hub` of the release workflow that calls it comes with the skill of the first hub. The changelog publishes nothing through `cd.hub.yml`: the announcement stays in the release workflow. `--channel <name>` names the channel, `changelog` by default: the region `# hub:link:<name> v1` and the file `.hub-links/<name>.json`, so that one project links two changelog repositories; the names of the jobs of the workflow and of the other types (`install`, `brew`, `vanity`, `skills`) are refused. connect also brings the step `Merge the links` of the job `links` to the shared one: the earlier step, which collected an object by channel name, is replaced and the message says so; a step of another form is refused with its line.
+`npx github:octomation/changelog-action#v0.3.0 connect --catalog-repository <owner>/<changelog repository> --notes-url https://<project site>/changelog/{tag}/` writes this region between `# hub:links begin` and `# hub:links end`, after the region of `brew` if there is one, else right after the begin marker. The changelog repository is named by whoever connects: the region keeps it, and connect never takes it from another workflow. `--project` names the project when its name in the changelog differs from the repository's. It takes `notes-url`, `project` and `note` from the region or from the announcement step of the release workflow when they are not given; without `notes-url` the region goes without it. The step pins the action by the commit of the tag of its own version, read with `git ls-remote` (an annotated tag peeled to its commit), as `@<sha> # vX.Y.Z`; `--pin <sha>` names the commit instead. Without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and prints a note; the next run with the network pins the commit. A second run changes nothing. A changed region is replaced whole, a newer one is left. Without `cd.hub.yml` it writes the file from the skeleton the hub actions' skills share, with this region only; the job `hub` of the release workflow that calls it comes with the skill of the first hub. The changelog publishes nothing through `cd.hub.yml`: the announcement stays in the release workflow. `--channel <name>` names the channel, `changelog` by default: the region `# hub:link:<name> v1` and the file `.hub-links/<name>.json`, so that one project links two changelog repositories; the names of the jobs of the workflow and of the other types (`install`, `brew`, `vanity`, `skills`) are refused. connect also brings the step `Merge the links` of the job `links` to the shared one: the earlier step, which collected an object by channel name, is replaced and the message says so; a step of another form is refused with its line.
 
 The link is one JSON object, `#ChangelogRef` of the contract:
 
@@ -185,7 +186,7 @@ A sample announcement, byte for byte as the action writes it:
     "page": null
   },
   "thumb": "2026-12-03-v0.1.1.png",
-  "written_by": "octomation/changelog-action@v0.2.2",
+  "written_by": "octomation/changelog-action@v0.3.0",
   "neighbors": [
     {
       "type": "brew",
@@ -206,22 +207,34 @@ A sample announcement, byte for byte as the action writes it:
 - **Neighbours.** `neighbors` is the input `links` as the publisher passed it, in its order, less a link of any type to the changelog repository itself. Two links of one type to one showcase, or a link of no known form, refuse the input before any call. A link says the publisher declared that channel for this release, not that the other showcase has accepted it.
 - **A rerun of the same release** finds its announcement on any day and changes nothing. If someone has edited it by hand, it stays as it is, with a warning.
 - **An announcement of the tag from another commit or repository** is frozen: the action refuses, and only the owner of the changelog repository edits it.
-- **A name belongs to one repository for good.** Before it writes, at the head the commit goes on and again on every retry, the action reads the announcements under `history/<project>/`, of every kind, hand-written ones too; one of another repository refuses.
+- **A name belongs to one repository by its line in `ownership.yml`.** Before it writes, at the head the commit goes on and again on every retry, the action reads `ownership.yml` of the changelog repository: a line of another repository refuses; no line is claimed in the same commit as the announcement, or by a rerun of an announced release in a commit of its own; a line of this repository whose `owner/repo` is out of date is rewritten in it. One repository may hold several projects.
 
 ## 🏠 What a changelog repository provides
 
 - **A branch `main`** that the action commits to. A push to it deploys whatever the repository serves.
 - **`hugs.json`** at its root, the configuration of a showcase (`#Showcase`): `{"schema": 1, "type": "changelog", "site": "https://<host>"}`. Before it writes, `publish` reads it and refuses when there is none, when `type` is not `changelog`, or when `schema`, the newest contract the repository accepts, is older than the contract the action writes: the repository moves to a version of Hugs that reads it first.
-- **The check of its announcements.** The action's package ships it; the repository pins the package on a tag, `"changelog-action": "github:octomation/changelog-action#vX.Y.Z"`, which Dependabot bumps, and runs it in CI with `PUB_CHANGELOG: ${{ vars.PUB_CHANGELOG }}` in the environment: `npx changelog-action check --gate required`. It vets every announcement with `#ChangelogVersion` of the package and checks what CUE cannot see, with the functions the action runs before it writes:
+- **`ownership.yml`** at its root, the names it holds, in git history like `CODEOWNERS`: one line per project, `<name>: {"<repository id>": "owner/repo"}`, sorted bytewise by name, each name once, nothing else (no comments, blank lines or indentation), LF line ends and a final newline; an empty file holds no names.
+
+  ```yaml
+  reminders: {"1477481831": "tact-app/reminders"}
+  ```
+
+  The key is the project's name, the directory `history/<project>/`; the id decides, the label is `owner/repo` for people. The first publication of a name adds its line in the same commit as the announcement; a maintainer reserves a name by adding its line by hand; only removing the line frees a name, and removing announcements or a key of the gate frees nothing. A project with announcements and no line fails the check at once. The gate never reads the file. A changelog repository that already has announcements seeds it from them, one line per project with the `repository_id` they carry, before it takes v0.3.0.
+- **The check of its announcements.** The action's package ships it; the repository pins the package on a tag, `"changelog-action": "github:octomation/changelog-action#vX.Y.Z"`, which Dependabot bumps, and runs it in CI: `npx changelog-action check`. It reads no organization variable. It vets every announcement with `#ChangelogVersion` of the package and checks what CUE cannot see, with the functions the action runs before it writes:
   - `history/` holds a directory for each project, and a project directory holds announcements and their pictures only;
   - an announcement is `history/<project.name>/<day>-<key>.json`;
   - `thumb` matches the picture, and the picture is a PNG of 2400×1260 or 1200×630, at most 2 MiB;
-  - one project name belongs to one repository id;
-  - an announcement not `written_by: "manual"` is admitted by `PUB_CHANGELOG`.
+  - `ownership.yml` is there and of its grammar, every project with announcements has its line, and every announcement, hand-written ones included, carries the `repository_id` of its project's line; a line with no announcements is a reservation. The name is the changelog repository's own rule, never the gate's.
 
   `hugs.json`, the traces of the previous contract and the build of the site are the check and the build of Hugs. `examples/changelog/` in the package is a changelog as the action writes it.
-- **The gate.** An organization variable `PUB_CHANGELOG` holds a JSON object of project name to repository id. It is shared with the changelog repository alone (`visibility: selected`), for example `{"tool":123456789}`. Because the gate keys on the id, a moved or renamed repository stays admitted. A name belongs to one repository for good: it is never given to another while its announcements stand.
-- **One hand on the registry.** One owner edits `PUB_CHANGELOG` at a time, and only while no release of the names it changes runs. To end a publisher: stop its releases, take its announcements over with `written_by: "manual"`, run the check with the candidate value of the variable, and only then remove the name. The documentation has the procedures.
+- **The gate.** An organization variable `PUB_CHANGELOG` admits repositories to publish, and does nothing else. It is a JSON object of repository id to `owner/repo`, shared with the changelog repository alone (`visibility: selected`):
+
+  ```json
+  {"1480960522": "octomation/changelog-action"}
+  ```
+
+  The key is the decimal id of the publishing repository (`gh api repos/<owner>/<repo> -q .id`); a repository is admitted when its id is a key, and that is the whole check. One key admits a repository whatever it announces: the gate holds no project names. The value is `owner/repo` for the people who read the variable and decides nothing: a repository that is moved or renamed keeps its id and stays admitted, and a value that no longer names it brings a warning titled `PUB_CHANGELOG` with the command that brings it up to date. Only `publish` reads the gate; the check of the changelog repository does not. Anything else refuses with a fixed message: no variable, not JSON, not an object, a key that is not an id, a value that is not an `owner/repo` string. A gate of the earlier form, project name to id, refuses with `PUB_CHANGELOG: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}`. v0.2.2 and older read only that earlier form and refuse this one with `PUB_CHANGELOG holds a value that is not a repository id`, so the owner rewrites the variable together with moving every publisher to v0.3.0, in one step; the documentation has the rewrite.
+- **One hand on the registry.** One owner edits `PUB_CHANGELOG` at a time. To end a publisher: stop its releases and take its announcements over with `written_by: "manual"`, or remove them. Neither frees the name: only removing its line in `ownership.yml` does, a maintainer's commit. Whether the repository stays admitted is a separate decision: removing its key stops every announcement of that repository, whatever project it names, and frees none of its names. The documentation has the procedures.
 - **A GitHub App** installed on the changelog repository, with Contents: write and Variables: read. Its key is available to the projects as secrets.
 
 The gate states intent and stops mistakes. It is not an access boundary: anyone who can mint a token for the changelog repository can write past it.
@@ -229,13 +242,16 @@ The gate states intent and stops mistakes. It is not an access boundary: anyone 
 ## 🚫 A changelog repository refused the announcement
 
 ```text
-<owner>/<changelog> does not admit reminders from tact-app/reminders. The owner admits it: id="$(gh api repos/tact-app/reminders -q .id)" && … && gh api -X PATCH orgs/<owner>/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org <owner> | jq -e … Then run the job again.
+<owner>/<changelog> does not admit tact-app/reminders (repository 1477481831). The owner admits it: id="$(gh api repos/tact-app/reminders -q .id)" && … && gh api -X PATCH orgs/<owner>/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org <owner> | jq -e --arg id "$id" '.[$id] != null'. Then run the job again.
 ```
 
-The owner of the changelog repository's organization runs the printed command with their own `gh`. It adds the project to `PUB_CHANGELOG`, leaves the repositories the variable is shared with as they are, and reads the variable back to show the entry is there after the write; it does not make two edits at once safe, so one owner edits the registry at a time. Then rerun the failed job (`gh run rerun <run-id> --failed`).
+The owner of the changelog repository's organization runs the printed command with their own `gh`. It adds the pair `{"<id>": "tact-app/reminders"}` to `PUB_CHANGELOG`, leaves the repositories the variable is shared with as they are, and reads the variable back to show the entry is there after the write; it does not make two edits at once safe, so one owner edits the registry at a time. Then rerun the failed job (`gh run rerun <run-id> --failed`).
 
 Other refusals:
-- `admits <project> for another repository`, or `holds announcements of <project> from another repository`: the name belongs to another repository for good, so set the `project` input to another name.
+- `<project> is held by <owner/repo> (repository <id>) in ownership.yml`: the name belongs to another repository, so set the `project` input to another name, or a maintainer moves the line. The gate has no part in it.
+- `ownership.yml is missing`, or `ownership.yml:<n>: …`: the changelog repository has no file of names, or one that breaks its grammar; its owner adds or fixes it.
+- `holds announcements of another repository, but <project> has no line in ownership.yml`, or `is not a readable announcement, and <project> has no line`: the showcase is broken; its owner adds the line or fixes the files under `history/<project>/` first.
+- `a key is not a repository id` or `a value is not an owner/repo string`: `PUB_CHANGELOG` is not of the form `{"<repository id>": "owner/repo"}`, for example still of the earlier form, project name to id; the owner rewrites it.
 - `has no hugs.json`, `is a showcase of type …, not changelog`, or `accepts contract …, older than contract 1`: the changelog repository is not a showcase of this contract yet; its owner adds or updates `hugs.json`, or `catalog-repository` names the wrong repository.
 - `could not be read` or `cannot read the organization variables`: the gate never publishes unchecked. Fix the App's installation or permission, or wait out a rate limit, then rerun.
 
@@ -247,5 +263,5 @@ For an agent that brings an existing project onto the action:
 2. Make sure the repository description on GitHub reads `<emoji> <what it is>`.
 3. Check the note and the picture with `command: check` before the release is created, and make `release.mjs check` refuse a slogan over 48 characters.
 4. Add the `changelog` job to the release workflow, as in the quick start.
-5. Ask the owner to admit the project to `PUB_CHANGELOG`.
+5. Ask the owner to admit the repository to `PUB_CHANGELOG`.
 6. In AGENTS.md, replace any manual announcement step with a pointer to this section and to "What a project provides".

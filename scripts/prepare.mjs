@@ -4,6 +4,12 @@
 // schema as publish. It needs no token of a changelog repository and no
 // published release. What it cannot check, publish does: the time of the
 // release, the signature of the tag, the admission by the gate.
+//
+// With catalog-repository it also reads ownership.yml of that changelog
+// repository, the public file without a token, else through the API with
+// the github-token, and says where the project's name stands: yours, free
+// (the first publication claims it), or held by another repository, which
+// refuses. A file it cannot read is said, never passed over.
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,9 +17,11 @@ import { join, resolve } from 'node:path'
 
 import { placeOf, placeProblems } from './check.mjs'
 import { ensureCue } from './cue.mjs'
+import { annotation, TITLE } from './attention.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { client, encodePath } from './github.mjs'
 import { checkPicture, readNote } from './note.mjs'
+import { FILE as OWNERSHIP_FILE, parse as parseOwnership, readShowcaseFile, standing } from './ownership.mjs'
 import { cardFrom, KINDS, REPOSITORY } from './publish.mjs'
 import { canonical, kindOf, NAME, plainURL, recordPath, releaseRecord, STABLE, toSecond } from './record.mjs'
 import { VERSION_DEFINITION, vet } from './schema.mjs'
@@ -36,13 +44,15 @@ function readFile(path) {
 // bodyFile, path, project, record }: title and body are the heading and what
 // follows it, for the GitHub release; bodyFile holds the body. opts:
 // workspace, sourceTag, sourceSha, callerRepository, repositoryId, project,
-// note, thumb, kind, notesUrl, githubToken, writtenBy, bodyFile. The record
+// note, thumb, kind, notesUrl, githubToken, writtenBy, bodyFile, and catalog
+// for the early check of the name. The record
 // has no neighbours: the links of a release exist only after it.
 export async function prepare(opts, deps = {}) {
   const log = deps.log || console.log
-  const warn = deps.warn || ((m) => log(`::warning::${m}`))
-  const { callerRepository: caller, sourceTag: tag } = opts
+  const warn = deps.warn || ((m) => log(annotation('warning', m, TITLE)))
+  const { callerRepository: caller, sourceTag: tag, catalog } = opts
   if (!REPOSITORY.test(caller || '')) throw new UsageError(`the caller repository ${caller} is not owner/name`)
+  if (catalog && !REPOSITORY.test(catalog)) throw new UsageError(`catalog-repository ${catalog} is not owner/name`)
   if (!STABLE.test(tag || '')) throw new UsageError(`tag ${tag}: check takes a stable release tag, vX.Y.Z`)
   const project = opts.project || caller.split('/')[1].toLowerCase()
   if (!NAME.test(project)) throw new UsageError(`project ${project} is not kebab-case; set the project input`)
@@ -101,6 +111,23 @@ export async function prepare(opts, deps = {}) {
   const errors = (deps.vet || vet)(cue, bytes, VERSION_DEFINITION)
   if (errors.length) refuse(`the record of ${tag} would not pass ${VERSION_DEFINITION} of schema/hugs/:\n${errors.join('\n')}`)
   log(`${caller} ${tag}: the record its release would get passes:\n${bytes.trimEnd()}`)
+
+  // the name in the changelog repository, before the release: the file
+  // decides at the publication; this only tells early
+  if (catalog) {
+    const read = await readShowcaseFile(catalog, { fetch: deps.fetch, rest: src.rest })
+    // a file that cannot be read, or none, is a warning; a file that breaks
+    // the grammar refuses, as the publication would; yours and free are
+    // plain lines, and held refuses
+    const parsed = read.text === undefined ? null : parseOwnership(read.text)
+    if (!parsed) warn(read.missing || read.unreadable)
+    else if (parsed.error) refuse(`${catalog}: ${parsed.error}`)
+    else {
+      const s = standing(parsed.names, { name: project, id: repo.id })
+      if (s.status === 'held') refuse(`${catalog}: ${s.message}`)
+      log(`${catalog}: ${s.message}`)
+    }
+  } else log(`${OWNERSHIP_FILE} is not checked: no catalog-repository`)
 
   const bodyFile = opts.bodyFile || join(tmpdir(), `changelog-action-${project}-${tag}.md`)
   writeFileSync(bodyFile, note.body)

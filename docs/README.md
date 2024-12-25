@@ -1,6 +1,6 @@
 # changelog-action documentation
 
-An English site for changelog-action v0.2.2: a landing page that plays one release from the tag to its announcement in a changelog repository, the guides of a project and of a changelog repository, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
+An English site for changelog-action v0.3.0: a landing page that plays one release from the tag to its announcement in a changelog repository, the guides of a project and of a changelog repository, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
 
 The release notes in `content/changelog/` and the picture `public/thumb.png` are also read by the release workflow: keep their paths.
 
@@ -39,7 +39,7 @@ For a production server: `npm run build`, then `npm start`.
 | `content/publish.md` | The steps of a publication: the inputs, the release, the project at the tag, the gate, the schema, the decision table, the commit, a race on main, a dry run, the log and the outputs |
 | `content/project.md` | What a project provides: the release note, the picture, the card, the kind, the signed release, the admission, migrating a project |
 | `content/record.md` | The announcement: its fields, the path, the canonical bytes, the kinds `release`, `milestone` and `revival`, the neighbours, vetting an announcement, frozen announcements |
-| `content/changelog-repository.md` | What a changelog repository provides: `main`, the schema as an npm pin, the gate `PUB_CHANGELOG` and the command that admits a project, the GitHub App, privacy |
+| `content/changelog-repository.md` | What a changelog repository provides: `main`, the schema as an npm pin, the gate `PUB_CHANGELOG`, repository id to `owner/repo`, and the command that admits a repository, the GitHub App, privacy |
 | `content/decisions.md` | Why it works this way, from the root `README.md` and `AGENTS.md` |
 | `content/reference.md` | Inputs and outputs of `action.yml`, the step summary, the exit codes, the commit, the tokens and cue |
 | `content/troubleshooting.md` | Every refusal, warning and notice of the action, quoted, with its fix |

@@ -7,16 +7,18 @@ This repository is a publisher of release announcements. A project's release wor
 ```text
 action.yml              node24 action: the inputs and outputs of an announcement
 scripts/action.mjs      the entry point: inputs, outputs, step summary; command publish, check or link
-scripts/publish.mjs     the publication through the GitHub API: release checks, announcement, hugs.json, gate and name at each attempt, commit
-scripts/prepare.mjs     command check: the announcement a release would get, from the workspace, before the release exists
+scripts/attention.mjs   warnings and notices: annotations, and the block Needs attention of the summary
+scripts/publish.mjs     the publication through the GitHub API: release checks, announcement, hugs.json, gate and the line of the name in ownership.yml at each attempt, commit
+scripts/prepare.mjs     command check: the announcement a release would get, from the workspace, before the release exists; with catalog-repository, where its name stands in ownership.yml
 scripts/link.mjs        command link: the link of the changelog channel for its neighbours, #ChangelogRef
 scripts/neighbors.mjs   the input links: the neighbours of an announcement, checked with #Neighbors
 scripts/connect.mjs     the region hub:link:changelog of a publisher's cd.hub.yml
 scripts/check.mjs       the check of a changelog repository, shared with publish and prepare
+scripts/ownership.mjs   ownership.yml of a changelog repository: the line grammar, its serializer, where a name stands
 scripts/cli.mjs         changelog-action check and connect, the package's command (bin/)
 scripts/note.mjs        what a project provides: the release note, the picture, the card
 scripts/record.mjs      the announcement, its path, its URLs and its canonical bytes
-scripts/gate.mjs        PUB_CHANGELOG: parsing, decisions, the command that admits a project
+scripts/gate.mjs        PUB_CHANGELOG, {"<repository id>": "owner/repo"}: parsing, the decision by id, the command that admits a repository
 scripts/cue.mjs         cue v0.18.0, downloaded and checked by sha256; the same file in every hub action
 scripts/schema.mjs      schema/hugs/: the vet of announcements, links and neighbours
 scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
@@ -64,19 +66,22 @@ Every `uses:` in the workflows and templates is pinned to a full commit SHA with
 - An announcement passes `#ChangelogVersion`; the link of `command: link` passes `#ChangelogRef`; the input `links` passes `#Neighbors`. `publish` checks the announcement before the commit, and refuses to write into a changelog repository whose `hugs.json` is missing, of another type, or accepts an older contract than `CONTRACT` in `scripts/schema.mjs`.
 - An announcement holds facts, never the address of a page or a command: Hugs makes those from the facts and the configuration of the showcases.
 - The rules CUE cannot see live in `scripts/check.mjs`, and `publish` runs them on its announcement: never write a rule only in the prose.
+- `ownership.yml` at the root of a changelog repository holds its names: `<name>: {"<repository id>": "owner/repo"}` per line, sorted bytewise by name, each once, nothing else, LF and a final newline; an empty file holds none. The grammar is the same in every action of the Hugs line and is not part of the CUE contract; `scripts/ownership.mjs` parses it without a YAML dependency and writes it back byte for byte. The key is the project, the directory `history/<project>/`; the id decides, the label never does. One repository may hold several projects.
+- Who writes it: `publish` claims a name with no line in the commit of its announcement, or by a rerun of an announced release in a commit of its own (after reading every announcement of the name, fail closed), rewrites the label of its own line when the repository was renamed, and refuses a line of another id. A maintainer reserves a name by hand; only removing the line frees it. `check` fails without the file, on a record without its line, and on a record of another id than its line. The gate never reads or writes it. Never derive the holder of a name from the announcements beside the file.
 - `README.md` holds the project's side ("What a project provides"), the neighbours' side ("The link for the neighbours") and the repository's side ("What a changelog repository provides"). Change them together with the code.
 - The announcement's bytes are canonical: two runs of one release must write the same bytes, which a test keeps. A change of the key order or of escaping rewrites nothing that is already published, but it makes a rerun warn.
 
 Privacy: a changelog repository may be private. The log of the public job carries only:
 - the announcement, which comes from the public project and its workflow;
 - the decision, with the path of this project's announcement and the commit id;
+- when the name is held by another repository, its line of `ownership.yml`, the label and the id, which the refusal quotes;
 - the errors of `cue vet`.
 
-Never log the registry, `hugs.json`, the rest of the tree under `history/`, or a response body of the changelog repository's API. Its client is opaque (`client(token, { opaque: true })`): its errors carry the method, the path and the status only. The gate's messages are fixed strings.
+Never log the registry, `hugs.json`, the rest of `ownership.yml` and of the tree under `history/`, or a response body of the changelog repository's API. Its client is opaque (`client(token, { opaque: true })`): its errors carry the method, the path and the status only. The gate's messages are fixed strings.
 
 ## A changelog repository refused the announcement
 
-The message ends with the command that admits the project to `PUB_CHANGELOG`. It needs an owner of the changelog repository's organization, using their own `gh`. Print it, and run it only with the owner's OK in the conversation. Then rerun the failed job and nothing else: `gh run rerun <run-id> --failed`.
+The message ends with the command that admits the repository to `PUB_CHANGELOG`: it adds the pair of its id and `owner/repo`. The gate admits repositories and holds no names; a refusal for a name held by another repository is the changelog repository's rule, kept in its `ownership.yml`, and the fix is another `project` input or a maintainer's move of the line, not the gate. It needs an owner of the changelog repository's organization, using their own `gh`. Print it, and run it only with the owner's OK in the conversation. Then rerun the failed job and nothing else: `gh run rerun <run-id> --failed`.
 
 ## Versions
 
@@ -90,7 +95,7 @@ A release is a signed tag `vX.Y.Z`, never moved or deleted. There is no floating
 
 `version` in `package.json` is the action's version, and the `written_by` of its announcements, whatever ref a workflow pins. `cd` refuses a tag that differs from it.
 
-The line of the channel actions ships breaking changes as patches of the current minor until the contract settles: v0.2.2 changed the form of every announcement as a patch, and its release note marks the breaking items.
+A breaking change opens a new minor, as the table says, and its release note marks the breaking items: the rework of the gate opens v0.3. v0.2.2 stays what it was released as, a patch of v0.2 that moved every announcement to contract 1 of Hugs.
 
 ## Releasing
 

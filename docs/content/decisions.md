@@ -29,11 +29,11 @@ The action reads `hugs.json` of the changelog repository before it writes, and r
 
 ## A gate keyed on the repository id
 
-A changelog repository admits a project by one organization variable, `PUB_CHANGELOG`, project name to repository id. Because it keys on the id, a moved or renamed repository stays admitted. A refusal prints the command that admits the project, and only an owner of the changelog repository's organization runs it, with their own `gh`.
+A changelog repository admits a repository to publish by one organization variable, `PUB_CHANGELOG`, repository id to `owner/repo`, such as `{"1480960522": "octomation/changelog-action"}`. The id is the key and the whole check: a moved or renamed repository stays admitted, and the value is there for the people who read the variable. A refusal prints the command that admits the repository, and only an owner of the changelog repository's organization runs it, with their own `gh`.
 
 A gate that cannot be read refuses too: the gate never publishes unchecked, and the job can be rerun. The gate is read on every attempt of a publication, at the head the commit goes on.
 
-A name in a changelog belongs to one repository for good. The announcements keep the name, so it is never given to another repository while they stand; the action refuses a name whose announcements are of another repository before it writes.
+The gate admits and does nothing else; it holds no project names. A name in a changelog belongs to one repository, and that is the changelog repository's own rule, kept in a file of its own, `ownership.yml`, in git history like `CODEOWNERS`: one line per project, the repository id that holds it and its `owner/repo` for people. The first publication claims a name, a maintainer may reserve one by hand, and only removing the line frees it, so a name is never given to another repository by accident: not when its announcements are taken over or removed, not when a key leaves the gate. Reading the holder off the announcements would let a name go free with its last announcement, and would read every announcement on every publication. One repository may hold several projects. The check of the changelog repository refuses an announcement that disagrees with its line, and the action refuses a name whose line is another repository's before it writes. The check reads no variable, so the build of a changelog repository needs none.
 
 The gate states intent and stops mistakes. It is not an access boundary: anyone who can mint a token for the changelog repository can write past it.
 

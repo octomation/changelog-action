@@ -22,14 +22,13 @@ import { CALLER, CALLER_ID, CATALOG, clients, png, SHOWCASE, TAG, world } from '
 const cue = await ensureCue()
 const EXAMPLES = fileURLToPath(new URL('../examples/changelog/', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('./fixtures/showcase/', import.meta.url))
-const REGISTRY = JSON.stringify({ reminders: CALLER_ID })
-const FIXTURE_REGISTRY = JSON.stringify({ rocket: 700000001, pilot: 700000003 })
 
 // example builds the example changelog: hugs.json, the announcement and the
 // picture the action writes for the fixture release, and a milestone written
 // by hand.
 async function example() {
-  const w = world()
+  // the first publication claims the name: ownership.yml is the action's too
+  const w = world({ ownership: '' })
   w.files['docs/public/thumb.png'] = readFileSync(new URL('./fixtures/project/thumb.png', import.meta.url))
   const quiet = () => {}
   await publish(
@@ -92,14 +91,14 @@ test('examples/ is what the action writes for the fixture release (UPDATE_EXAMPL
   for (const [path, bytes] of Object.entries(files)) assert.ok(readFileSync(join(EXAMPLES, path)).equals(bytes), `${path}: ${hint}`)
 })
 
-test('the example changelog passes the check, the gate required', () => {
-  const result = check(EXAMPLES, { cue, env: { PUB_CHANGELOG: REGISTRY }, gate: 'required' })
-  assert.deepEqual(result, { problems: [], records: 2, projects: 1, unchecked: 0 })
+test('the example changelog passes the check', () => {
+  const result = check(EXAMPLES, { cue })
+  assert.deepEqual(result, { problems: [], records: 2, projects: 1 })
 })
 
-test('the changelog showcase of the made-up family passes the check, the gate required', () => {
-  const result = check(FIXTURE, { cue, env: { PUB_CHANGELOG: FIXTURE_REGISTRY }, gate: 'required' })
-  assert.deepEqual(result, { problems: [], records: 4, projects: 3, unchecked: 0 })
+test('the changelog showcase of the made-up family passes the check', () => {
+  const result = check(FIXTURE, { cue })
+  assert.deepEqual(result, { problems: [], records: 4, projects: 3 })
 })
 
 test('each broken changelog fails with its one problem', async () => {
@@ -124,12 +123,28 @@ test('each broken changelog fails with its one problem', async () => {
     'an announcement the package refuses': [{ ...base, [at]: edit(at, ({ schema: _, ...r }) => r) }, /v0.1.1.json: #ChangelogVersion:\n/],
     'an announcement of the previous contract': [{ ...base, [at]: edit(at, ({ written_by: w, ...r }) => ({ ...r, publisher: w })) }, /v0.1.1.json: #ChangelogVersion:\n/],
     'a neighbour of no known form': [{ ...base, [at]: edit(at, (r) => ({ ...r, neighbors: [{ type: 'brew', showcase: 'example/homebrew-tap', name: 'x', tag: null, url: 'https://brew.example.org/x/' }] })) }, /v0.1.1.json: #ChangelogVersion:\n/],
-    'a name of two repositories': [{ ...base, [started]: edit(started, (r) => ({ ...r, repository_id: 7 })) }, /project reminders is repository 7 in history\/reminders\/2026-11-30-started.json, here 1477481831/],
+    'an announcement of another repository than its line': [
+      { ...base, [started]: edit(started, (r) => ({ ...r, repository_id: 7 })) },
+      /^history\/reminders\/2026-11-30-started.json: repository 7 does not hold reminders; ownership.yml gives it to tact-app\/reminders \(1477481831\)$/,
+    ],
+    // the name is the changelog's own rule: a hand-written announcement agrees with the line too
+    'a release of another repository than its line': [
+      { ...base, [at]: edit(at, (r) => ({ ...r, repository_id: 7 })) },
+      /^history\/reminders\/2026-12-03-v0.1.1.json: repository 7 does not hold reminders; ownership.yml gives it to tact-app\/reminders \(1477481831\)$/,
+    ],
+    'no ownership.yml': [Object.fromEntries(Object.entries(base).filter(([p]) => p !== 'ownership.yml')), /^ownership.yml is missing; every showcase holds its names in it$/],
+    'a project without its line': [{ ...base, 'ownership.yml': Buffer.from('') }, /^reminders has records but no line in ownership.yml$/],
+    'a project without its line, among others': [{ ...base, 'ownership.yml': Buffer.from('other: {"7": "acme/other"}\n') }, /^reminders has records but no line in ownership.yml$/],
+    'ownership.yml not of the grammar': [{ ...base, 'ownership.yml': Buffer.from('# names\nreminders: {"1477481831": "tact-app/reminders"}\n') }, /^ownership.yml:1: expected <name>: \{"<repository id>": "owner\/repo"\}$/],
+    'ownership.yml with a name twice': [
+      { ...base, 'ownership.yml': Buffer.from('reminders: {"1477481831": "tact-app/reminders"}\nreminders: {"1477481831": "tact-app/reminders"}\n') },
+      /^ownership.yml:2: reminders appears twice$/,
+    ],
   }
   for (const [what, [files, expected]] of Object.entries(cases)) {
     const root = tree(files)
     try {
-      const { problems } = check(root, { cue, env: { PUB_CHANGELOG: REGISTRY } })
+      const { problems } = check(root, { cue })
       assert.equal(problems.length, 1, `${what}: ${problems.join('\n')}`)
       assert.match(problems[0], expected, what)
     } finally {
@@ -138,41 +153,51 @@ test('each broken changelog fails with its one problem', async () => {
   }
 })
 
-test('the gate: admitted for the id, manual announcements exempt, required when asked', () => {
-  const run = (env, gate) => check(EXAMPLES, { cue, env, gate })
-  assert.deepEqual(run({}, 'optional').problems, [])
-  assert.equal(run({}, 'optional').unchecked, 1)
-  assert.deepEqual(run({}, 'required').problems, ['PUB_CHANGELOG is not set, and --gate required needs it'])
-  assert.deepEqual(run({ PUB_CHANGELOG: '{"reminders":7}' }).problems, ['history/reminders/2026-12-03-v0.1.1.json: PUB_CHANGELOG does not admit reminders from repository 1477481831'])
-  assert.deepEqual(run({ PUB_CHANGELOG: '{}' }).problems.length, 1)
-  assert.deepEqual(run({ PUB_CHANGELOG: 'secret=1' }).problems, ['PUB_CHANGELOG is not valid JSON'])
-  assert.deepEqual(run({ PUB_CHANGELOG: '{"reminders":null}' }).problems, ['PUB_CHANGELOG holds a value that is not a repository id'])
+test('the check reads no gate: PUB_CHANGELOG in the environment changes nothing', async () => {
+  const io = { out: () => {}, err: () => {}, cue }
+  for (const value of [undefined, '', 'secret=1', '{}', '{"reminders":7}']) {
+    const env = value === undefined ? {} : { PUB_CHANGELOG: value }
+    assert.equal(await cli(['check', '--root', EXAMPLES], { ...io, env }), 0, String(value))
+  }
+})
+
+test('a line with no announcements is a reservation, and one repository may hold several projects', async () => {
+  const base = await example()
+  const lines = `reminders: {"${CALLER_ID}": "${CALLER}"}\nreminders-web: {"${CALLER_ID}": "${CALLER}"}\nzz-reserved: {"7": "acme/other"}\n`
+  const root = tree({ ...base, 'ownership.yml': Buffer.from(lines) })
+  try {
+    assert.deepEqual(check(root, { cue }), { problems: [], records: 2, projects: 1 })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('no history/ is a problem', () => {
   const root = mkdtempSync(join(tmpdir(), 'changelog-check-'))
   try {
-    assert.match(check(root, { cue, env: {} }).problems[0], /^history: no such directory/)
+    assert.match(check(root, { cue }).problems[0], /^history: no such directory/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
 
 test('changelog-action check: flags and exit codes', async () => {
-  assert.deepEqual(parse(['check']).opts, { command: 'check', root: '.', gate: 'optional' })
-  assert.deepEqual(parse(['check', '--root', 'x', '--gate', 'required']).opts, { command: 'check', root: 'x', gate: 'required' })
-  assert.deepEqual(parse(['check', '--root=x', '--gate=required']).opts, { command: 'check', root: 'x', gate: 'required' })
-  for (const args of [[], ['render'], ['check', '--gate', 'optional'], ['check', '--root'], ['check', 'x']]) assert.ok(parse(args).error, args.join(' '))
+  assert.deepEqual(parse(['check']).opts, { command: 'check', root: '.' })
+  assert.deepEqual(parse(['check', '--root', 'x']).opts, { command: 'check', root: 'x' })
+  assert.deepEqual(parse(['check', '--root=x']).opts, { command: 'check', root: 'x' })
+  for (const args of [[], ['render'], ['check', '--root'], ['check', 'x']]) assert.ok(parse(args).error, args.join(' '))
+  // the gate is gone from the check: the earlier flag is an unknown option
+  assert.equal(parse(['check', '--gate', 'required']).error, 'unexpected --gate required')
+  assert.equal(parse(['check', '--gate=required']).error, 'unexpected --gate=required')
 
   const out = []
   const err = []
   const io = { out: (m) => out.push(m), err: (m) => err.push(m), cue }
-  assert.equal(await cli(['check', '--root', EXAMPLES, '--gate', 'required'], { ...io, env: { PUB_CHANGELOG: REGISTRY } }), 0)
-  assert.deepEqual(out, ['changelog: 2 records, 1 projects'])
-  assert.equal(await cli(['check', '--root', EXAMPLES, '--gate', 'required'], { ...io, env: {} }), 1)
-  assert.match(err.at(-1), /^changelog: 1 problem\n {2}PUB_CHANGELOG is not set/)
   assert.equal(await cli(['check', '--root', EXAMPLES], { ...io, env: {} }), 0)
-  assert.match(err.at(-1), /1 record\(s\) written by a workflow not checked against PUB_CHANGELOG/)
+  assert.deepEqual(out, ['changelog: 2 records, 1 projects'])
+  assert.deepEqual(err, [])
+  assert.equal(await cli(['check', '--root', EXAMPLES, '--gate', 'required'], { ...io, env: {} }), 2)
+  assert.match(err.at(-1), /^changelog-action: unexpected --gate required\nusage:/)
   assert.equal(await cli(['chek'], { ...io, env: {} }), 2)
 })
 
@@ -185,7 +210,7 @@ test('the package ships the check, its command, the contract and the example', (
   const root = mkdtempSync(join(tmpdir(), 'changelog-pkg-'))
   try {
     for (const f of [...pkg.files, 'package.json']) cpSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), join(root, f), { recursive: true })
-    assert.deepEqual(check(join(root, 'examples', 'changelog'), { cue, env: { PUB_CHANGELOG: REGISTRY }, gate: 'required' }).problems, [])
+    assert.deepEqual(check(join(root, 'examples', 'changelog'), { cue }).problems, [])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

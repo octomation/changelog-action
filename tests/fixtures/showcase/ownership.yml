@@ -1,0 +1,4 @@
+comet: {"700000001": "acme/rocket"}
+gears: {"700000002": "acme/gears"}
+pilot: {"700000003": "nova/pilot"}
+rocket: {"700000001": "acme/rocket"}

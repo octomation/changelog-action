@@ -22,39 +22,38 @@ Before the gate, `publish` reads `hugs.json` of the changelog repository at the 
 
 ## The gate
 
-### The changelog repository does not admit the project
+### The changelog repository does not admit the repository
 
 ```text
-acme/changelog does not admit tool from acme/tool. The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
+acme/changelog does not admit acme/tool (repository 123456789). The owner admits it: id="$(gh api repos/acme/tool -q .id)" && v="$(gh variable get PUB_CHANGELOG --org acme)" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r acme/tool 'if type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string") then . + {($id): $r} else error("PUB_CHANGELOG is not of the form {\"<repository id>\": \"owner/repo\"}, the earlier form perhaps; rewrite it first") end')" && gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$v" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg id "$id" '.[$id] != null'. Then run the job again.
 ```
 
-`PUB_CHANGELOG` has no entry for the project. The owner of the changelog repository's organization runs the printed command with their own `gh`: it adds the project, writes the value back with `PATCH`, which leaves the repositories the variable is shared with as they are, and reads the variable back to show the entry is there after the write. One owner edits the registry at a time: the read-back does not make two edits at once safe. Then rerun the failed job.
+`PUB_CHANGELOG` has no key for the id of the repository that runs the release. The owner of the changelog repository's organization runs the printed command with their own `gh`: it adds the pair of the id and `acme/tool`, writes the value back with `PATCH`, which leaves the repositories the variable is shared with as they are, and reads the variable back to show the key is there after the write. One owner edits the registry at a time: the read-back does not make two edits at once safe. Then rerun the failed job.
 
 ### No PUB_CHANGELOG
 
 ```text
-acme/changelog has no PUB_CHANGELOG shared with it, so it admits no project. If acme has PUB_CHANGELOG, its owner shares it with the changelog repository: gh api -X PUT orgs/acme/actions/variables/PUB_CHANGELOG/repositories/$(gh api repos/acme/changelog -q .id). If it has none, the owner creates it with the first project: id="$(gh api repos/acme/tool -q .id)" && cid="$(gh api repos/acme/changelog -q .id)" && v="$(jq -cn --arg p tool --argjson id "$id" '{($p): $id}')" && gh api -X POST orgs/acme/actions/variables -f name=PUB_CHANGELOG -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
+acme/changelog has no PUB_CHANGELOG shared with it, so it admits no repository. If acme has PUB_CHANGELOG, its owner shares it with the changelog repository: gh api -X PUT orgs/acme/actions/variables/PUB_CHANGELOG/repositories/$(gh api repos/acme/changelog -q .id). If it has none, the owner creates it with the first repository: id="$(gh api repos/acme/tool -q .id)" && cid="$(gh api repos/acme/changelog -q .id)" && v="$(jq -cn --arg id "$id" --arg r acme/tool '{($id): $r}')" && gh api -X POST orgs/acme/actions/variables -f name=PUB_CHANGELOG -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" && gh variable get PUB_CHANGELOG --org acme | jq -e --arg id "$id" '.[$id] != null'. Then run the job again.
 ```
 
-The organization has no such variable, or it is not shared with the changelog repository. If it exists, the first command shares it with the changelog repository too, leaving the others it is shared with; then rerun the job, and if the project is not in it yet, the next refusal prints the command that adds it. GitHub refuses the first command with 409 for a variable shared with all private repositories and not with selected ones: change its repository access to selected repositories in the organization's settings first. If it does not exist, the second command creates it with this project, shared with the changelog repository alone; GitHub refuses it for a variable that exists, so it never overwrites one.
-
-### The name belongs to another repository
-
-```text
-acme/changelog admits tool for another repository, not acme/tool; a name in a changelog belongs to one repository for good: set the project input to another name
-```
-
-The name maps to another repository id. A name in a changelog belongs to one repository for good, so set the `project` input to another name.
+The organization has no such variable, or it is not shared with the changelog repository. If it exists, the first command shares it with the changelog repository too, leaving the others it is shared with; then rerun the job, and if the repository is not in it yet, the next refusal prints the command that adds it. GitHub refuses the first command with 409 for a variable shared with all private repositories and not with selected ones: change its repository access to selected repositories in the organization's settings first. If it does not exist, the second command creates it with this repository, shared with the changelog repository alone; GitHub refuses it for a variable that exists, so it never overwrites one.
 
 ### The variable is malformed
 
 ```text
 acme/changelog: PUB_CHANGELOG is not valid JSON; the owner fixes the variable
-acme/changelog: PUB_CHANGELOG is not a JSON object of project name to repository id; the owner fixes the variable
-acme/changelog: PUB_CHANGELOG holds a value that is not a repository id; the owner fixes the variable
+acme/changelog: PUB_CHANGELOG is not a JSON object; the gate is {"<repository id>": "owner/repo"}; the owner fixes the variable
+acme/changelog: PUB_CHANGELOG: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}; the owner fixes the variable
+acme/changelog: PUB_CHANGELOG: a value is not an owner/repo string; the gate is {"<repository id>": "owner/repo"}; the owner fixes the variable
 ```
 
-The owner fixes the value: a JSON object whose values are positive integers.
+The owner fixes the value: a JSON object whose keys are repository ids, decimal without a leading zero, and whose values are `owner/repo` strings. A gate of the earlier form, project name to id, gives the message of the key. It is rewritten in one step, with every publisher moved to v0.3.0 together, since v0.2.2 and older refuse the new form with `PUB_CHANGELOG holds a value that is not a repository id`:
+
+```sh
+( set -e; v="$(gh variable get PUB_CHANGELOG --org acme)"; printf '%s' "$v" | jq -e 'type == "object" and all(.[]; type == "number")' >/dev/null; n="{}"; for id in $(printf '%s' "$v" | jq -r '[.[]] | unique | .[]'); do r="$(gh api repositories/$id -q .full_name)"; n="$(printf '%s' "$n" | jq -c --arg id "$id" --arg r "$r" '. + {($id): $r}')"; done; gh api -X PATCH orgs/acme/actions/variables/PUB_CHANGELOG -f value="$n"; gh variable get PUB_CHANGELOG --org acme | jq -e 'keys | all(test("^[1-9][0-9]*$"))' )
+```
+
+It runs in a subshell that stops at the first failure: it refuses a value that is not of the earlier form, takes each id of the earlier values once, writes its current `owner/repo` from `gh api repositories/<id> -q .full_name` as the value, writes the result back with `PATCH`, which keeps the sharing, and reads it again to show every key is an id. A repository that announced under two names gets one key. The command that admits a repository refuses to add to a gate of the earlier form: `PUB_CHANGELOG is not of the form {"<repository id>": "owner/repo"}, the earlier form perhaps; rewrite it first`. An id of a deleted repository stops it at `gh: Not Found (HTTP 404)` with nothing written: the owner drops that name from the old value first, then runs it again.
 
 ### The variables cannot be read
 
@@ -133,8 +132,16 @@ Rerun the job; if the sum keeps differing, the release archive of cue changed, a
 | `acme/changelog already announces tool v1.2.3 in history/tool/<day>-v1.2.3.json, from another release; the announcement is frozen, the owner edits it by hand` | The announcement names another commit or repository. Only the owner of the changelog repository edits it. |
 | `acme/changelog holds 2 announcements of tool v1.2.3; the owner has to look at it` | The owner keeps one. |
 | `acme/changelog: history/tool/<day>-v1.2.3.json is not a readable announcement; the owner has to look at it` | The owner fixes or removes the file. |
-| `acme/changelog holds announcements of tool from another repository, not acme/tool; a name in a changelog belongs to one repository for good: set the project input to another name` | An announcement of any kind, a hand-written one too, gives the name to another repository id. Set the `project` input to another name. |
-| `acme/changelog: the announcements of the name tool could not be read (403); run the job again` | An announcement under `history/tool/` could not be read, by a rate limit or a failure of the API. Rerun the job. |
+| `acme/changelog: tool is held by acme/other (repository 42) in ownership.yml; choose another name, or a maintainer moves the line` | The line of `tool` in [`ownership.yml`](/changelog-repository/#ownershipyml) gives the name to another repository id, a reservation or a name it published. The gate has no part in it: both repositories may be admitted. Set the `project` input to another name, or a maintainer of the changelog repository moves the line. |
+| `acme/changelog: ownership.yml is missing; every showcase holds its names in it` | The changelog repository has no `ownership.yml`. Its owner adds it, seeded from the announcements ([how](/changelog-repository/#ownershipyml)); then rerun the job. |
+| `acme/changelog: ownership.yml:3: expected <name>: {"<repository id>": "owner/repo"}` | Line 3 of `ownership.yml` is not of the grammar: a comment, a blank or indented line, a quoted or non-kebab-case name, an id with a leading zero, a label that is not `owner/repo`, or a last line without its newline. The owner fixes it. |
+| `acme/changelog: ownership.yml:3: tool is out of order; lines are sorted by name` | The owner sorts the lines bytewise by name. |
+| `acme/changelog: ownership.yml:3: tool appears twice` | The owner keeps one line of the name. |
+| `acme/changelog: ownership.yml is not a file; the owner has to look at it` | `ownership.yml` is a directory or a link. |
+| `acme/changelog: ownership.yml could not be read (500); run the job again` | Rerun the job. |
+| `acme/changelog: history/tool/ holds announcements of another repository, but tool has no line in ownership.yml; the showcase is broken, and the owner fixes it first` | The name has no line, so the publication would claim it, but announcements of another repository id are already there: the changelog repository fails its own check. The owner adds the line of the repository that holds the name, or removes those announcements; then rerun the job. |
+| `acme/changelog: history/tool/<day>-v1.0.0.json is not a readable announcement, and tool has no line in ownership.yml; the showcase is broken, and the owner fixes it first` | Before it claims a name, the action reads every announcement under `history/tool/`; this one is not JSON or has no repository id. The owner fixes or removes it, or adds the line; then rerun the job. |
+| `acme/changelog: the announcements of tool could not be read (403); run the job again` | An announcement under `history/tool/` could not be read before the claim, by a rate limit or a failure of the API. Rerun the job. |
 | `the announcement does not pass the check of a changelog repository: <problems>` | The announcement breaks a rule of [`changelog-action check`](/changelog-repository/#the-check); the problems name it. |
 | `acme/changelog: no main branch, or the token can't read it` | Create `main`, or fix the token. |
 | `acme/changelog: commit <sha> not found` | GitHub did not return the head of `main`; rerun the job. |
@@ -143,6 +150,17 @@ Rerun the job; if the sum keeps differing, the release archive of cue changed, a
 | `main of acme/changelog kept moving; 5 attempts failed, run it again` | Rerun the job. |
 
 An API failure of the changelog repository carries the method, the path and the status only, never a response body.
+
+## changelog-action check
+
+The check of a changelog repository lists every problem, each on its own line. Those of `ownership.yml`:
+
+| Message | Fix |
+|:--|:--|
+| `ownership.yml is missing; every showcase holds its names in it` | Add the file, seeded from the announcements: one line per project with the id its announcements carry. |
+| `ownership.yml:3: expected <name>: {"<repository id>": "owner/repo"}`, `… is out of order; lines are sorted by name`, `… appears twice` | Fix the line, as for a publication above. |
+| `tool has records but no line in ownership.yml` | Add the line of the repository whose id the announcements carry. |
+| `history/tool/<day>-v1.0.0.json: repository 42 does not hold tool; ownership.yml gives it to acme/tool (123456789)` | The announcement, a hand-written one too, carries another id than the line of its project. Fix the announcement's `repository_id`, or the line. |
 
 ## Usage errors
 
@@ -174,6 +192,8 @@ An API failure of the changelog repository carries the method, the path and the 
 | `docs/public/thumb.png: 1200x600 is not 2400x1260 or 1200x630` | Render the picture at 2400×1260. |
 | `tag main: check takes a stable release tag, vX.Y.Z` | Pass the tag. |
 | `the record of v1.2.3 would not pass #ChangelogVersion of schema/hugs/: <the errors of cue vet>` | The errors name the field. |
+| `acme/changelog: tool: held by acme/other (repository 42)` | With `catalog-repository`: the line of the name in `ownership.yml` of the changelog repository is another repository's, so the publication would be refused. Set `project` to another name, or ask a maintainer to move the line. |
+| `acme/changelog: ownership.yml:3: expected <name>: {"<repository id>": "owner/repo"}` | With `catalog-repository`: the changelog repository's `ownership.yml` breaks the grammar, so the publication would be refused; `… is out of order` and `… appears twice` as well. Tell the owner of the changelog repository, who fixes the line. |
 
 The rules of the note and the usage errors are those of a publication, above. A card that the contract would refuse is a warning here too, as in a publication.
 
@@ -193,21 +213,36 @@ Without `notes-url` the link still comes, with `notes: null`. A note that breaks
 
 `changelog-action connect` refuses to change a `cd.hub.yml` whose markers `# hub:links begin` and `# hub:links end` are not one pair, whose region is not closed or is there twice, or when it has no changelog repository: `--catalog-repository` names it, or the region keeps it. It names the problem and changes nothing.
 
+## Where warnings show
+
+A note that asks the owner or a maintainer to do something is a warning, `::warning title=<topic>::`: the topic is `PUB_CHANGELOG` for the gate and `changelog-action` otherwise. A note that only informs, such as a skipped prerelease, is a `::notice::`. Every warning of the run shows twice, even on a green run:
+
+- as an annotation on the run page, above the logs;
+- in the block `Needs attention`, first in the job summary, one bullet per warning with its command in a code span.
+
+An agent reads them without the logs: `gh run view <run-id>` lists the annotations, and `gh api repos/<owner>/<repo>/check-runs/<check-run-id>/annotations` returns them as JSON.
+
 ## Warnings and notices
 
 These don't fail the job.
 
-| Message | What it means |
-|:--|:--|
-| `acme/tool v1.2.3: no docs/public/thumb.png; the announcement goes without a picture` | Commit the picture before the next release, or set `thumb` to empty for none. |
-| `acme/tool v1.2.3: docs/public/thumb.png is not a file; the announcement goes without a picture` | Point `thumb` at a file. |
-| `acme/tool v1.2.3: docs/public/thumb.png: 1200x600 is not 2400x1260 or 1200x630; the announcement goes without a picture` | Render the picture at 2400×1260. Other problems: `not a PNG`, `not a PNG (IHDR size out of range)`, `larger than 2 MiB`. |
-| `acme/tool: the emoji ℹ️ of the description is not one the schema takes; the card goes without one` | Use another emoji in the repository description. |
-| `acme/tool: the description on GitHub does not start with an emoji; the card goes without one` | Write the description as `<emoji> <what it is>`. |
-| `acme/tool: the description on GitHub holds a control character; the card goes without it` | Rewrite the description in plain text. |
-| `acme/tool: the website "<url>" is not a plain https URL with a host; the card goes without one` | Set the website of the repository to such a URL; the name then leads to the website again. |
-| `history/tool/<day>-v1.2.3.json differs from this run's announcement; it stays as it is` | Someone edited the announcement by hand; nothing was written. |
-| `acme/changelog already announces tool v1.2.3` | The announcement is there; nothing was written. |
-| `links: the link of type changelog to acme/changelog is the changelog repository itself; the announcement goes without it` | The links of the release name this changelog repository; the announcement keeps the others. |
-| `v1.2.3-rc.1 is a prerelease: only stable releases are announced` | A prerelease tag; nothing was read or written. |
-| `acme/tool v1.2.3 is a prerelease on GitHub: only stable releases are announced` | The GitHub release is marked as a prerelease. |
+| Message | Kind | What it means |
+|:--|:--|:--|
+| `acme/tool v1.2.3: no docs/public/thumb.png; the announcement goes without a picture` | warning | Commit the picture before the next release, or set `thumb` to empty for none. |
+| `acme/tool v1.2.3: docs/public/thumb.png is not a file; the announcement goes without a picture` | warning | Point `thumb` at a file. |
+| `acme/tool v1.2.3: docs/public/thumb.png: 1200x600 is not 2400x1260 or 1200x630; the announcement goes without a picture` | warning | Render the picture at 2400×1260. Other problems: `not a PNG`, `not a PNG (IHDR size out of range)`, `larger than 2 MiB`. |
+| `acme/tool: the emoji ℹ️ of the description is not one the schema takes; the card goes without one` | warning | Use another emoji in the repository description. |
+| `acme/tool: the description on GitHub does not start with an emoji; the card goes without one` | warning | Write the description as `<emoji> <what it is>`. |
+| `acme/tool: the description on GitHub holds a control character; the card goes without it` | warning | Rewrite the description in plain text. |
+| `acme/tool: the website "<url>" is not a plain https URL with a host; the card goes without one` | warning | Set the website of the repository to such a URL; the name then leads to the website again. |
+| `history/tool/<day>-v1.2.3.json differs from this run's announcement; it stays as it is` | warning | Someone edited the announcement by hand; nothing was written. |
+| `acme/changelog already announces tool v1.2.3` | notice | The announcement is there; nothing was written, unless the name had no line, below. |
+| `acme/changelog: tool has no line in ownership.yml; this publication claims it for acme/tool` | notice | The first publication of the name adds its line to `ownership.yml` in the commit of the announcement. Nothing to do. |
+| `acme/changelog: tool has no line in ownership.yml; this run claims it for acme/tool in a commit of its own` | notice | A rerun of an announced release found no line for the name, and every announcement of it is this repository's: it adds the line in a commit of its own, so the changelog repository passes its check again. Nothing to do. |
+| `ownership.yml of acme/changelog names acme/old-tool for tool; the line is rewritten to acme/tool in the same commit` | notice | The repository was moved or renamed: its id still holds the name, and the publication brings the label up to date. Nothing to do. |
+| `not checked: ownership.yml of acme/changelog is not readable` | warning | `command: check` with `catalog-repository` could read the file neither in public nor with `github-token`: a private changelog repository, a missing file or no network. The publication checks it at its head. |
+| `acme/changelog: ownership.yml is missing; every showcase holds its names in it` | warning | `command: check` with `catalog-repository` read the changelog repository, but it has no `ownership.yml`: the publication would refuse. Tell its owner, who adds the file. |
+| `acme/changelog admits acme/tool by its id, but the value of its key in PUB_CHANGELOG does not name acme/tool; the owner may bring it up to date: <the command that admits it>` | warning | The repository was moved or renamed: the id still admits it. The owner may run the command, which writes the current `owner/repo` as the value. |
+| `links: the link of type changelog to acme/changelog is the changelog repository itself; the announcement goes without it` | notice | The links of the release name this changelog repository; the announcement keeps the others. |
+| `v1.2.3-rc.1 is a prerelease: only stable releases are announced` | notice | A prerelease tag; nothing was read or written. |
+| `acme/tool v1.2.3 is a prerelease on GitHub: only stable releases are announced` | notice | The GitHub release is marked as a prerelease. |

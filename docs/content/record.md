@@ -37,7 +37,7 @@ A sample announcement, byte for byte as the action writes it:
     "page": null
   },
   "thumb": "2026-12-03-v0.1.1.png",
-  "written_by": "octomation/changelog-action@v0.2.2",
+  "written_by": "octomation/changelog-action@v0.3.0",
   "neighbors": [
     {
       "type": "brew",
@@ -56,7 +56,7 @@ A sample announcement, byte for byte as the action writes it:
 | `schema` | `1`, the number of the contract | |
 | `type` | `changelog`, the type of the showcase | |
 | `kind` | `release` | |
-| `project.name` | the name in the path and in the registry of the changelog repository, kebab-case | the `project` input, or the repository's name |
+| `project.name` | the name in the path of the changelog repository, kebab-case, held by one repository by its line in `ownership.yml` | the `project` input, or the repository's name |
 | `project.emoji` | one emoji, or `null` | the description of the repository |
 | `project.about` | what the project is, one line, or `null` | the description of the repository |
 | `project.url` | the https homepage of the repository, or `null`: the name then leads to the repository | the repository on GitHub |
@@ -121,8 +121,7 @@ What CUE cannot see, a changelog repository checks across its announcements with
 - `history/` holds a directory for each project, and a project directory holds announcements and their pictures only;
 - an announcement is `history/<project.name>/<UTC day of published_at>-<key>.json`, where the key is the tag, the milestone or `revived`;
 - `thumb` is `<day>-<key>.png` exactly when the picture is there, and the picture passes the rule of [the picture](/project/#the-picture);
-- one `project.name` belongs to one `repository_id`, for good;
-- an announcement not `written_by: "manual"` is admitted by the repository's `PUB_CHANGELOG`.
+- every announcement, hand-written ones included, carries the `repository_id` of its project's line in [`ownership.yml`](/changelog-repository/#ownershipyml), and every project with announcements has a line there.
 
 ## Frozen announcements
 

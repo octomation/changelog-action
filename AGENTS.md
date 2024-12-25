@@ -42,7 +42,7 @@ actionlint
 (cd docs && npm ci && TARGET=static SITE_URL=https://changelog-action.octolab.org/ npm run build)
 ```
 
-`ci` runs actionlint and the tests on Linux on pushes to `main`, on pull requests, and monthly. `cd` runs all of `ci` on a version tag, publishes the release, and then announces it: in `octolab/changelog` with the action itself (`uses: ./`), and on the maker's own site with v0.2.1, pinned by commit, until that site takes contract 1.
+`ci` runs actionlint and the tests on Linux on pushes to `main`, on pull requests, and monthly. `cd` runs all of `ci` on a version tag, publishes the release, and then announces it with the action itself (`uses: ./`): in `octolab/changelog` and on the maker's own site.
 
 `cd.docs` builds the site on every change to `docs/`, and on `main` deploys it to GitHub Pages at `changelog-action.octolab.org`. Before the build it checks that Pages serves the domain of `.github/settings.json` with Enforce HTTPS on; after the deploy, that the site serves its pages and assets and that `http://` and the default `octomation.github.io/changelog-action/` redirect to it. `doctor` repeats both checks daily, since a change in Settings → Pages triggers nothing. Dependabot proposes updates of the actions and of the site's npm packages in `docs/` weekly, on Monday.
 

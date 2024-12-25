@@ -172,11 +172,9 @@ jobs:
           private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
           owner: octopot
           repositories: kamil.samigullin.info
-      # the maker's own site keeps the layout of the previous contract: its
-      # announcement runs the last release before contract 1, not this code
       - name: Announce the release
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/changelog-action@8fe00c7879e1349929441f8e6fbe4f65b1590d7c # v0.2.1
+        uses: ./
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: octopot/kamil.samigullin.info

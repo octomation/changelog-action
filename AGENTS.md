@@ -99,7 +99,7 @@ A breaking change opens a new minor, as the table says, and its release note mar
 
 ## Releasing
 
-Immutable releases are on: once a release is published, its tag can't be moved or deleted. Even before the release, nobody, admins included, can move or delete a `v*` tag: the ruleset `release tags` refuses it from the moment the tag is pushed. On `main`, the ruleset `main` requires signed commits and linear history, and `main rewrites` refuses a force push to all but the repository admin.
+Immutable releases are on: once a release is published, its tag can't be moved or deleted. Even before the release, nobody but the repository admin can move or delete a `v*` tag: the ruleset `release tags` refuses it from the moment the tag is pushed. On `main`, the ruleset `main` requires signed commits and linear history and refuses deletion and force pushes. The repository admin bypasses both rulesets, so the maintainer can reword a pushed commit or fix anything by hand.
 
 1. `ci` is green on `main`.
 2. Write `docs/content/changelog/vX.Y.Z.md`.

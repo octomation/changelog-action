@@ -15,7 +15,7 @@ scripts/neighbors.mjs   the input links: the neighbours of an announcement, chec
 scripts/connect.mjs     the region hub:link:changelog of a publisher's cd.hub.yml
 scripts/check.mjs       the check of a changelog repository, shared with publish and prepare
 scripts/ownership.mjs   ownership.yml of a changelog repository: the line grammar, its serializer, where a name stands
-scripts/cli.mjs         changelog-action check and connect, the package's command (bin/)
+scripts/cli.mjs         changelog-action check, connect and preview, the package's command (bin/)
 scripts/note.mjs        what a project provides: the release note, the picture, the card
 scripts/record.mjs      the announcement, its path, its URLs and its canonical bytes
 scripts/gate.mjs        PUB_CHANGELOG, {"<repository id>": "owner/repo"}: parsing, the decision by id, the command that admits a repository
@@ -25,7 +25,8 @@ scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
 schema/hugs/            the contract of Hugs, number 1: a copy of the package of octolab/hugs schema/, unchanged
 examples/changelog/     a changelog as the action writes it, rewritten by UPDATE_EXAMPLES=1 npm test
 examples/link.json      the link of the example release, #ChangelogRef, rewritten the same way
-tests/                  unit tests and the publication against an in-memory GitHub
+skills/changelog-action/ the connection skill: SKILL.md, the AGENTS.md blocks, the templates of the jobs and the check, connect.mjs
+tests/                  unit tests and the publication against an in-memory GitHub; tests/skill.test.mjs runs the skill
 tests/fixtures/showcase the changelog showcase of the made-up family of the contract
 docs/                   the site at changelog-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/ the release notes, also the bodies of the GitHub releases
@@ -44,7 +45,7 @@ actionlint
 (cd docs && npm ci && TARGET=static SITE_URL=https://changelog-action.octolab.org/ npm run build)
 ```
 
-`ci` runs actionlint and the tests on Linux on pushes to `main`, on pull requests, and monthly. `cd` runs all of `ci` on a version tag, publishes the release, and then announces it with the action itself (`uses: ./`): in `octolab/changelog` and on the maker's own site.
+`ci` runs actionlint and the tests on Linux on pushes to `main`, on pull requests, and monthly. `cd` runs all of `ci` on a version tag, publishes the release, and then announces it with the action itself (`uses: ./`): in `octolab/changelog` and on the maker's own site. Its job `hub` calls `cd.hub.yml`, which publishes the skill to the skills hub `octolab/skills` (block `hub:skills` below) and gives it the link of the changelog, both by the action itself; `ci` checks the skill in the job `hub-check`.
 
 `cd.docs` builds the site on every change to `docs/`, and on `main` deploys it to GitHub Pages at `changelog-action.octolab.org`. Before the build it checks that Pages serves the domain of `.github/settings.json` with Enforce HTTPS on; after the deploy, that the site serves its pages and assets and that `http://` and the default `octomation.github.io/changelog-action/` redirect to it. `doctor` repeats both checks daily, since a change in Settings → Pages triggers nothing. Dependabot proposes updates of the actions and of the site's npm packages in `docs/` weekly, on Monday.
 
@@ -56,7 +57,7 @@ Workflow rules:
 - `persist-credentials: false` on every checkout;
 - no `${{ }}` inside `run:`.
 
-Every `uses:` in the workflows and templates is pinned to a full commit SHA with the version in a comment (`@<sha> # vX.Y.Z`); `npx github:owner/repo#<sha>` likewise. Dependabot moves the `uses:` pins; the connection skill writes the publisher's pins on the action itself. Here that is `changelog-action connect`: it reads the commit of the tag of its own version with `git ls-remote` (an annotated tag peeled to its commit) and pins the action to that commit, with the version in a comment; `--pin <sha>` names the commit instead; without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and a note. The image of actionlint is pinned by its digest. `.github/settings.json` requires SHA pins (`actions.sha_pinning_required`); a tag pin fails the workflow on GitHub.
+Every `uses:` in the workflows, and every other action in the skill's templates, is pinned to a full commit SHA with the version in a comment (`@<sha> # vX.Y.Z`); `npx github:owner/repo#<sha>` likewise. The skill's templates and block name this action by its version only, and its connect pins them (The skill, below). Dependabot moves the `uses:` pins; the connection skill writes the publisher's pins on the action itself. Here that is `changelog-action connect`, which the skill runs: it reads the commit of the tag of its own version with `git ls-remote` (an annotated tag peeled to its commit) and pins the action to that commit, with the version in a comment; `--pin <sha>` names the commit instead; without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and a note. The image of actionlint is pinned by its digest. `.github/settings.json` requires SHA pins (`actions.sha_pinning_required`); a tag pin fails the workflow on GitHub.
 
 ## The contract
 
@@ -83,6 +84,17 @@ Never log the registry, `hugs.json`, the rest of `ownership.yml` and of the tree
 
 The message ends with the command that admits the repository to `PUB_CHANGELOG`: it adds the pair of its id and `owner/repo`. The gate admits repositories and holds no names; a refusal for a name held by another repository is the changelog repository's rule, kept in its `ownership.yml`, and the fix is another `project` input or a maintainer's move of the line, not the gate. It needs an owner of the changelog repository's organization, using their own `gh`. Print it, and run it only with the owner's OK in the conversation. Then rerun the failed job and nothing else: `gh run rerun <run-id> --failed`.
 
+## The skill
+
+`skills/changelog-action/` connects a publisher: the blocks `hub:presentation` and `hub:changelog` of its `AGENTS.md`, the link region of its `cd.hub.yml`, the jobs `hub` and `changelog` of its release workflow and the region `check:changelog` of its CI. The skills hub publishes the folder whole, as it is at the tag, and hashes it: its tests are `tests/skill.test.mjs`, outside it.
+
+- The link region is the action's: `connect.mjs` runs `changelog-action connect` (with `npx` at the tag of the skill's version, or a checkout given by `--action`) on a copy of the workflows, and never writes the region itself. The step it writes gives the pin and the inputs of everything else the skill writes.
+- The workflows are read for certain or not at all (`scripts/yaml.mjs`, a small subset of YAML), and the planner writes what could compete only on proof that nothing competes, never by recognising a release command: the minimal `cd.yml` only when every workflow is read and none can run on a push of a tag (only a `push` limited to branches cannot), the job `changelog` only when no workflow names the action outside steps read for certain as `command: check` (or `link` in `cd.hub.yml`). The rest goes under `Needs a person` with its file and line, and `connect.mjs` exits 3 after writing the independent parts. Before anything is written, every planned workflow, `cd.hub.yml` from the action's own connect included, passes a post-condition (`wellFormed`: read whole, unique ids, the keys of what was there kept, references that resolve; a new call of `cd.hub.yml` that the planned `cd.hub.yml` takes, by `callable`; and the two rules again on the planned files when they apply); a file that fails it is left untouched and named. `tests/skill.test.mjs` keeps a table of valid but odd workflows, each one passing actionlint, to those rules.
+- The templates and the block name the action by its version only, `octomation/changelog-action@vX.Y.Z` and `#vX.Y.Z`; no SHA is written in the skill.
+- `blocks/presentation.md` is the common block of the hub skills, byte for byte, and a test keeps its hash: change it only together with the other hub skills.
+- The skill reads and writes neither `PUB_CHANGELOG` nor `ownership.yml`: it names the changelog as `catalog-repository` in the check of CI and in the command of `preview`, so that a project learns before its tag whether its name is its own, free or held, and it tells people what the gate and the file ask of them.
+- The action has no command that revokes a project, so the skill has no revoke.
+
 ## Versions
 
 A release is a signed tag `vX.Y.Z`, never moved or deleted. There is no floating major tag. The series starts at `v0.1.0`; 1.0.0 is a separate decision.
@@ -99,13 +111,66 @@ A breaking change opens a new minor, as the table says, and its release note mar
 
 ## Releasing
 
+<!-- hub:presentation v1 -->
+### How the hubs present this project
+
+The OctoLab hubs (Go modules, skills, the Homebrew tap, install scripts) build this project's card from what this repository publishes. Nothing is written by hand in the hubs, so keep these in order.
+
+Once:
+
+- **Repository description** — one line, `<emoji> <what it is>.` Every hub shows it.
+- **Website** — the https address of the project's site, if it has one.
+- **Topics** — declare the axes with topics of the form `<axis>--<value>`: one `kind--<kind>` (a template repository needs none: the Template flag says it), one `theme--<theme>`, at most one `family--<family>`, and `status--<status>` when the project is not active. An archived project is declared by the Archived flag. The prefixes `kind--`, `theme--`, `family--`, `status--` are reserved. Values are open; the ones in use today are:
+  - kinds: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template`, `site`
+  - themes: `agents`, `dev-workflow`, `knowledge`, `productivity`, `go-toolkit`, `platform`
+  - families: `octolab`, `tact`, `sparkle`, `hugs`, `lifeos`
+  - statuses: `experimental`, `legacy`
+- **README** — open it with `# Name` and a paragraph about the project before the first subheading. The hubs take the title from that heading and the description from that paragraph. For them to get both: the heading is a `#` line, not `<h1>` and not an underlined title, and not a generic word (`Tool`, `Service`, `Module`, `Library`, `Template`, `Project`); the paragraph stands outside a quote, is not set wholly in bold or italics, and is at most 400 characters. A quote, badges and a bold line in the header are fine, but none of them becomes the description.
+- **`docs/public/thumb.png`** — PNG, 2400×1260 or 1200×630, at most 2 MiB. Use the same file as the site's `og:image`.
+- **`docs/public/icon.svg`** — a square mark, at most 64 KiB, no scripts and no external references.
+
+For every release:
+
+- If the project publishes a GitHub release, title it `<tag> — Slogan.` with a slogan of at most 48 characters, the same as the heading of the release note. The hubs show the slogan as "what is new". A project released by a tag alone needs nothing here.
+- Before creating the tag, run `command: check` of every hub action this repository uses and fix what it refuses; read its warnings.
+- The release publishes to every hub this repository uses in one run: `cd.yml` calls `.github/workflows/cd.hub.yml` after the release is built. The `check` steps run in CI on every pull request and push to `main`.
+
+Between releases the hubs do not follow this repository: a change of the description, website or topics reaches them only when the project publishes again. To update the cards without a new release, run the `Hubs` workflow (`.github/workflows/cd.hub.yml`) by hand; an empty tag means the latest stable release.
+<!-- /hub:presentation -->
+
+<!-- hub:skills v1 -->
+### Agent skills
+
+This project's agent skills are published to the skills hub with `octomation/skills-action`: the `skills` job of `.github/workflows/cd.hub.yml` publishes the released tag, the step `Link skills` there tells the other channels of the release what this one publishes, and the `Check skills` step of the CI job `hub-check` checks every pull request. The hub serves the skills as a Claude Code plugin marketplace and shows a card per tool.
+
+- Keep the skill in `skills/<tool>/SKILL.md`, extra skills in `skills/<name>/`; `metadata.version` equals the release tag without `v`, and `metadata.tool-version-range` names the tool versions the skill works with.
+- Give every skill `metadata.summary`: one line of at most 160 characters for people, next to the description for agents; and `metadata.platforms` (`macos linux windows`, separated by spaces): the tool's platforms for the main skill, the same or fewer for an extra skill.
+- The inputs of the channel (`extra-skills`, `platforms`, `embedded` with `binary`, `mcp`, `guide`) are the same in `Check skills` and the `skills` job, and `extra-skills` in `Link skills` too; change them everywhere. `catalog-repository` names the hub in `Link skills` and the `skills` job; `publish` writes only to a hub whose `hugs.json` is of the type `skills`.
+- A release that was published keeps its skills: to change them, release a new version. Running `Hubs` by hand with the tag of the current release writes the card again from the repository; with an older tag it adds that version to the history of the hub.
+- When `publish` is refused because the hub does not admit this repository, its message carries the command for an owner of the hub's organization (`PUB_SKILLS`, one key per repository, whatever tools and skills it publishes). Once it has run, rerun the failed job. When it is refused because the plugin name, the tool, is held by another repository in the hub's `ownership.yml`, name the tool otherwise, or ask the hub's maintainer to move the line; the first publication claims a free name, and `Check skills` with the hub says whether it is yours, free or held. An extra skill may share its name with a skill of another plugin.
+<!-- /hub:skills -->
+
+<!-- hub:changelog v1 -->
+### Changelog
+
+Each stable release announces itself in the changelog `octopot/kamil.samigullin.info` and in `octolab/changelog` with `octomation/changelog-action`: the job `changelog` of the release workflow writes one announcement of the tag after the release is published, and the step `Link changelog` of `.github/workflows/cd.hub.yml` gives the other hubs the facts of the announcement (`.hub-links/changelog.json`). The showcase builds its feed and its pages from the announcements.
+
+- Write the note of every release at `docs/content/changelog/vX.Y.Z.md`, or where the input `note` points: its first heading is `# vX.Y.Z — Slogan.`, the slogan at most 48 characters and the same as the title of the GitHub release. Front matter is optional: a `title` equal to the heading and a one-line `description` of at most 400 characters.
+- The picture is `docs/public/thumb.png` of the common block: without it, or with one that fails, the announcement goes out without a picture.
+- Set inputs only when needed, the same in the job `changelog` and the regions `hub:link:changelog` and `hub:check:changelog`: `notes-url` (the page of the note on the project's site, `{tag}` for the tag), `project` (the name in the changelog when it is not the repository name) and `note`.
+- Before every tag, write its note and run `npx --yes github:octomation/changelog-action#v0.3.1 preview --tag vX.Y.Z --catalog-repository octolab/changelog --notes-url 'https://changelog-action.octolab.org/changelog/{tag}/'`; fix what it refuses and read its warnings. It also says whether the project's name is this repository's in the changelog's `ownership.yml`, free (the first announcement claims it), or held by another repository, a refusal. The job `hub-check` of CI checks the newest note the same way.
+- Release from an annotated tag `vX.Y.Z` signed with a key GitHub verifies: the announcement refuses a lightweight or unverified tag, and an immutable release made from one keeps it.
+- An announcement is written once: a rerun of the same release leaves it as it is; it writes a commit only to claim the name in the changelog's `ownership.yml` when the name has no line there yet. When the announcement fails after the release is out, rerun the job `changelog` alone.
+- When the announcement is refused because the changelog does not admit this repository, its message carries the command for an owner of the changelog's organization (`PUB_CHANGELOG`, one key per repository, whatever projects it announces). Once it has run, rerun the failed job. When it is refused because the name is held by another repository in the changelog's `ownership.yml`, set the input `project` to another name, or ask a maintainer of the changelog to move the line.
+<!-- /hub:changelog -->
+
 Immutable releases are on: once a release is published, its tag can't be moved or deleted. Even before the release, nobody but the repository admin can move or delete a `v*` tag: the ruleset `release tags` refuses it from the moment the tag is pushed. On `main`, the ruleset `main` requires signed commits and linear history and refuses deletion and force pushes. The repository admin bypasses both rulesets, so the maintainer can reword a pushed commit or fix anything by hand.
 
 1. `ci` is green on `main`.
 2. Write `docs/content/changelog/vX.Y.Z.md`.
    - Front matter `title` and `description`, then the heading `# vX.Y.Z — Slogan.` (slogan at most 48 characters), then what changes for the callers.
    - The announcement takes its slogan and description from this file.
-   - Set `version` in `package.json`, update the version label in `docs/scripts/thumb.html`, and re-render `docs/public/thumb.png` (2400×1260): `PLAYWRIGHT_CHANNEL=chrome node docs/scripts/thumb.mjs`.
+   - Set `version` in `package.json` and in the skill (`metadata.version` of `skills/changelog-action/SKILL.md`, its `tool-version-range`, `>=X.Y.Z <X.(Y+1).0` of the new version, and the version its templates, its block and its pages name), update the version label in `docs/scripts/thumb.html`, and re-render `docs/public/thumb.png` (2400×1260): `PLAYWRIGHT_CHANNEL=chrome node docs/scripts/thumb.mjs`.
    - Rewrite the example, whose `written_by` is the version: `UPDATE_EXAMPLES=1 npm test`.
    - Bring the site along: the note's label in `docs/content/changelog/_meta.js`, a card on top of `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), and every pin of the previous version; only old notes and changelog cards may keep it: `grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components`. A workflow example pinned by SHA (`@<sha> # vX.Y.W`) cannot name the commit of the release it is part of: it moves to the commit of the new tag in the first commit after the release. Pages that describe a changed input, output, decision or message change with it; run the docs build of the Checks.
 3. Write the tag annotation to a file outside the repository, following the previous tag.

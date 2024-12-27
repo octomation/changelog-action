@@ -74,3 +74,50 @@ jobs:
           emoji: ⚙️
           channel: ${{ secrets.SLACK_WEBHOOK }}
           success: ${{ ! contains(needs.*.result, 'failure') }}
+
+  hub-check:
+    name: Hubs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # hub:check begin
+      # hub:check:changelog v1
+      # the newest release note and the picture make the announcement its
+      # release would get; check builds it and refuses what publish would,
+      # and says whether ownership.yml of the changelog holds the name for
+      # this repository, leaves it free, or holds it for another, a refusal
+      - name: Find the newest release note
+        id: changelog-note
+        if: ${{ !cancelled() }}
+        env:
+          NOTE: 'docs/content/changelog/{tag}.md'
+        shell: bash
+        working-directory: .
+        run: |
+          shopt -s nullglob
+          prefix="${NOTE%%\{tag\}*}"
+          suffix="${NOTE#*\{tag\}}"
+          tag="$(for f in ${NOTE//\{tag\}/v*}; do t="${f#"$prefix"}"; t="${t%"$suffix"}"; if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "$t"; fi; done | sort -V | tail -n 1)"
+          [ -n "$tag" ] || echo "::notice title=Changelog::no release note ${NOTE}; nothing to check"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+      - name: Check changelog
+        if: ${{ !cancelled() && steps.changelog-note.outputs.tag != '' }}
+        uses: ./
+        with:
+          command: check
+          tag: ${{ steps.changelog-note.outputs.tag }}
+          catalog-repository: octolab/changelog
+          notes-url: https://changelog-action.octolab.org/changelog/{tag}/
+      # /hub:check:changelog
+      # hub:check:skills v1
+      - name: Check skills
+        if: ${{ !cancelled() }}
+        uses: octomation/skills-action@59518b4be55050f7b8e7e92fcb1a104b022c54d8 # v0.4.0
+        with:
+          command: check
+          tool: changelog-action
+          platforms: macos linux
+      # /hub:check:skills
+      # hub:check end

@@ -1,0 +1,17 @@
+      - name: Mint the token of <catalog-repository>
+        if: steps.secrets.outputs.ready == 'true'
+        id: <id>
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+          owner: <catalog-owner>
+          repositories: <catalog-name>
+      - name: Announce the release in <catalog-repository>
+        if: steps.secrets.outputs.ready == 'true'
+        uses: octomation/changelog-action@v0.3.1
+        with:
+          token: ${{ steps.<id>.outputs.token }}
+          catalog-repository: <catalog-repository>
+          source-tag: <source-tag>
+<inputs>

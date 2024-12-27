@@ -1,0 +1,30 @@
+  # hub:announce:changelog v1
+  # the announcement of the release: a job of its own after the release, so
+  # that a failure is rerun alone. Without the secrets of the App it warns
+  # and ends green; the token is minted without permission-* inputs and gets
+  # every permission of the App's installation, Variables: read among them,
+  # which the gate PUB_CHANGELOG needs
+  changelog:
+    name: Changelog
+    needs: [ <job> ]
+    if: <if>
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check the secrets of the App
+        id: secrets
+        env:
+          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+        shell: bash
+        working-directory: .
+        run: |
+          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
+            echo 'ready=true' >> "${GITHUB_OUTPUT}"
+          else
+            echo '::warning title=Changelog::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; nothing was announced.'
+            echo 'ready=false' >> "${GITHUB_OUTPUT}"
+          fi
+<announcements>
+  # /hub:announce:changelog

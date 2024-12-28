@@ -17,15 +17,15 @@ The note lives at `docs/content/changelog/vX.Y.Z.md`, or at the path given by th
 - **`description`** is one line of at most 400 characters; runs of whitespace collapse to one space. Without it, the announcement's `description` is `null`.
 - **The body** is not announced: the announcement links to the GitHub release, and to the note itself through `notes-url` when the project's site shows it.
 
-The note of changelog-action v0.3.0 is an example:
+The note of changelog-action v0.3.1 is an example:
 
 ```md
 ---
-title: v0.3.0 — The gate admits repositories by id.
-description: PUB_CHANGELOG is now an object of repository id to owner/repo and admits a repository to publish, whatever project it announces; ownership.yml of the changelog repository binds each name to one repository, and its check reads no variable.
+title: v0.3.1 — A skill connects the changelog.
+description: The skill of the action connects a project to a changelog of Hugs in one run, changelog-action preview checks the next announcement and the name in ownership.yml from the working copy, and the action publishes its own skill to the skills hub.
 ---
 
-# v0.3.0 — The gate admits repositories by id.
+# v0.3.1 — A skill connects the changelog.
 ```
 
 Check the note and the picture before the release exists with the action's own [`command: check`](/reference/#command-check) in the release workflow: it builds the announcement the release would get and checks it as the publication will, so that the announcement is never refused after the release is out. A project's own release check can also refuse a slogan over 48 characters before the tag.

@@ -1,12 +1,12 @@
 ---
 title: Inputs and outputs
-description: The reference of changelog-action — every input and output of action.yml, command check before a release, the step summary, the exit codes, the commit, the tokens and the command changelog-action check of the package.
+description: The reference of changelog-action — every input and output of action.yml, command check before a release, the step summary, the exit codes, the commit, the tokens and the commands check, connect and preview of the package.
 ---
 
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/changelog-action@v0.3.0
+- uses: octomation/changelog-action@v0.3.1
   with:
     token: ${{ steps.changelog.outputs.token }}
     catalog-repository: <owner>/<changelog repository>
@@ -56,7 +56,7 @@ Before the release exists, and before the tag is locked by it, a project checks 
   with: { persist-credentials: false }
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.3.0
+  uses: octomation/changelog-action@v0.3.1
   with:
     command: check
     source-tag: ${{ inputs.tag || github.ref_name }}
@@ -81,7 +81,7 @@ In the job `links` of `cd.hub.yml`, from a checkout of the tag, `link` gives the
 ```yaml
 - name: Link changelog
   continue-on-error: true
-  uses: octomation/changelog-action@v0.3.0
+  uses: octomation/changelog-action@v0.3.1
   with:
     command: link
     tag: ${{ needs.tag.outputs.tag }}
@@ -120,7 +120,7 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Written-by: octomation/changelog-action@v0.3.0
+Written-by: octomation/changelog-action@v0.3.1
 ```
 
 One commit on `main` of the changelog repository, signed by GitHub, with `history/<project>/<day>-<tag>.json` and, when there is a picture, `history/<project>/<day>-<tag>.png`. When the publication claims the name, or rewrites the label of its line, the commit writes `ownership.yml` too, and its body says so in a line before `Source:`.
@@ -159,7 +159,7 @@ The check reads no organization variable: `PUB_CHANGELOG` admits a repository to
 A publisher writes the region of the changelog into its `cd.hub.yml` with the package; see [the link for the neighbours](/hubs/).
 
 ```sh
-npx github:octomation/changelog-action#v0.3.0 connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
+npx github:octomation/changelog-action#v0.3.1 connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
 ```
 
 | Flag | What it is |
@@ -176,3 +176,27 @@ npx github:octomation/changelog-action#v0.3.0 connect --catalog-repository OWNER
 |:--|:--|
 | 0 | the region is added (with the skeleton of `cd.hub.yml` when there is none), replaced, up to date or newer |
 | 2 | a usage error, or a file it will not change: the markers are not one pair, a region is not closed or is there twice, no changelog repository |
+
+## changelog-action preview
+
+A project checks the announcement of its next release from its working copy, before the tag: `command: check` of the action from the command line. The skill of the action prints this command with the inputs of the connection.
+
+```sh
+npx --yes github:octomation/changelog-action#v0.3.1 preview [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--catalog-repository OWNER/REPO] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]
+```
+
+| Flag | What it is |
+|:--|:--|
+| `--root DIR` | The working copy of the project. The current directory by default. |
+| `--tag vX.Y.Z` | The tag of the release; the newest stable note that `--note` finds by default. |
+| `--repository OWNER/NAME` | The repository on GitHub, whose description and website make the card; `origin` of `DIR` on github.com by default. `GITHUB_TOKEN` or `GH_TOKEN` reads it when set. |
+| `--catalog-repository OWNER/REPO` | The changelog repository whose `ownership.yml` says where the project's name stands, as `catalog-repository` of `command: check`: yours, free, or held by another repository, a refusal. Without it the name is not checked. |
+| `--project`, `--note`, `--thumb`, `--kind`, `--notes-url` | The inputs of the announcement, with the defaults of the action: `docs/content/changelog/{tag}.md` and `docs/public/thumb.png`. |
+
+It prints the announcement the release would get, with stand-ins for what only the release knows, where the name stands, and every warning on stderr: a field the card goes without, or an `ownership.yml` that is missing or could not be read.
+
+| Code | When |
+|:--|:--|
+| 0 | the announcement passes, maybe with warnings |
+| 1 | a refusal: no note for the tag, a note or a picture that fails, an announcement that would not pass the contract, a name held by another repository or an `ownership.yml` that breaks its grammar; or the repository could not be read, or cue is not available |
+| 2 | a usage error, no note to take the tag from, or no `origin` on github.com |

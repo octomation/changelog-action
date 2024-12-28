@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action and for the changelog repositories that follow its schema.
 
+<Link href="/changelog/v0.3.1/" className="release-entry">
+  <span className="release-label">v0.3.1 · LATEST</span>
+  <h2>A skill connects the changelog.</h2>
+  <p>The skill of the action connects a project to a changelog of Hugs in one run, changelog-action preview checks the next announcement and the name in ownership.yml from the working copy, and the action publishes its own skill to the skills hub.</p>
+  <p>A patch: workflows that call the action and changelog repositories change nothing.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.3.0/" className="release-entry">
-  <span className="release-label">v0.3.0 · LATEST</span>
+  <span className="release-label">v0.3.0 · STABLE</span>
   <h2>The gate admits repositories by id.</h2>
   <p>PUB_CHANGELOG is now an object of repository id to owner/repo and admits a repository to publish, whatever project it announces; ownership.yml of the changelog repository binds each name to one repository, and its check reads no variable.</p>
   <p>Breaking, so a new minor: the owner rewrites PUB_CHANGELOG in the new form, and the changelog repository drops --gate required from its check.</p>

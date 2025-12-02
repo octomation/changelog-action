@@ -73,15 +73,18 @@ function run(tool, root, set, files) {
 // fresh lints the files the plan writes, writes { path: text }, against
 // the workflows as they are, now { path: text }, under root: the
 // diagnostics of the planned files that the files as they are have not,
-// by file, kind and message, lines aside, as often as they are new. It
-// throws when actionlint cannot be run.
+// by file, kind and message, lines aside, as often as they are new. A
+// message that points at another place, line:N,col:M (a duplicate step id,
+// key or matrix value), keeps its column and loses its line, which moves
+// when the plan writes lines above it. It throws when actionlint cannot be
+// run.
 export function fresh(tool, root, now, writes) {
   const files = Object.keys(writes)
   if (!files.length) return []
   const planned = run(tool, root, { ...now, ...writes }, files)
   const there = files.filter((f) => Object.hasOwn(now, f))
   const was = there.length ? run(tool, root, now, there) : []
-  const key = (d) => `${d.file}\0${d.kind}\0${d.message}`
+  const key = (d) => `${d.file}\0${d.kind}\0${d.message.replace(/\bline:\d+,col:/g, 'line:,col:')}`
   const count = new Map()
   for (const d of was) count.set(key(d), (count.get(key(d)) ?? 0) + 1)
   return planned.filter((d) => {

@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { insert, OURS } from '../skills/changelog-action/scripts/blocks.mjs'
 import { SKELETON } from '../scripts/connect.mjs'
 import { linkRegion, pinned, version } from '../skills/changelog-action/scripts/connect.mjs'
-import { linter } from '../skills/changelog-action/scripts/lint.mjs'
+import { fresh as freshLint, linter } from '../skills/changelog-action/scripts/lint.mjs'
 import { actionSteps, dispatchTag, HUB, jobsOf, pathFilter, plan, pullTrigger, readTemplates } from '../skills/changelog-action/scripts/workflows.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -871,6 +871,42 @@ test('actionlint: what it finds new sends the files to a person, what it found b
   const d = connect(dry, [...CATALOG, '--dry-run', '--notes-url', 'https://example.org/lint-marker/{tag}/'], { env: { CHANGELOG_ACTIONLINT: stub } })
   assert.equal(d.code, 3, d.err + d.out)
   assert.match(d.out, /actionlint finds what it did not before/)
+})
+
+// a stub of actionlint that tells a duplicate as actionlint does: on the
+// line of the second id, naming the line and column of the first one
+const DUPLICATE = `#!/bin/sh
+out='['; sep=''
+for a in "$@"; do
+  case "$a" in -*) continue ;; esac
+  first=$(grep -n 'id: dup' "$a" | head -1 | cut -d: -f1)
+  second=$(grep -n 'id: dup' "$a" | sed -n 2p | cut -d: -f1)
+  col=$(grep 'id: dup' "$a" | head -1 | sed 's/id: dup.*//' | wc -c | tr -d ' ')
+  if [ -n "$second" ]; then out="$out$sep{\\"message\\":\\"step ID \\\\\\"dup\\\\\\" duplicates. previously defined at line:$first,col:$col\\",\\"filepath\\":\\"$a\\",\\"line\\":$second,\\"column\\":$col,\\"kind\\":\\"id\\"}"; sep=','; fi
+done
+echo "$out]"
+[ "$sep" = ',' ] && exit 1
+exit 0
+`
+
+test('actionlint: a duplicate the file had is not new when the plan writes lines above it, a duplicate at another column is', () => {
+  const stub = join(temp('lint'), 'actionlint')
+  writeFileSync(stub, DUPLICATE, { mode: 0o755 })
+  const tool = { bin: stub, shellcheck: '', pyflakes: '' }
+  const file = '.github/workflows/ci.yml'
+  const head = 'on: pull_request\njobs:\n  hub-check:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v4\n'
+  const region = '      # hub:check:changelog v1\n      - name: Check changelog\n        run: echo ok\n      # /hub:check:changelog\n'
+  const test = (indent) => `  test:\n    runs-on: ubuntu-24.04\n    steps:\n${indent}- id: dup\n${indent}  run: echo 1\n${indent}- id: dup\n${indent}  run: echo 2\n`
+  const root = project()
+  const now = { [file]: head + test('      ') }
+  // the stub as actionlint: the line of the message moves with the region
+  const [before] = freshLint(tool, root, {}, now)
+  assert.match(before.message, /previously defined at line:10,col:9$/)
+  assert.deepEqual(freshLint(tool, root, now, { [file]: head + region + test('      ') }), [])
+  // the same duplicate at another column is another finding
+  const moved = freshLint(tool, root, now, { [file]: head + region + test('    ') })
+  assert.equal(moved.length, 1)
+  assert.match(moved[0].message, /previously defined at line:14,col:7$/)
 })
 
 test('actionlint finds what the skill does not check: the cycle with the check of cycles off', { skip: linter().bin ? false : 'no actionlint' }, () => {

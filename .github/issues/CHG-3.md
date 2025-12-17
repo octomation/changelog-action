@@ -21,8 +21,8 @@ state: OPEN
 stateReason: null
 duplicateOf: null
 createdAt: 2026-12-16T17:22:12Z
-updatedAt: 2026-12-16T17:22:13Z
-lastEditedAt: null
+updatedAt: 2026-12-17T14:35:08Z
+lastEditedAt: 2026-12-17T14:35:08Z
 closedAt: null
 ---
 
@@ -52,6 +52,7 @@ One rule that tells whether a workflow can run on a push of a tag, written once 
 - [ ] A `push` limited to branches alone runs on no tag; a `push` whose `tags` filter holds only patterns that start with `!` runs on no tag; `tags: [ 'v*' ]` and a mix such as `tags: [ 'v*', '!v*-rc*' ]` run on tags; `tags-ignore` is decided by its patterns. Each case is checked against the documentation of GitHub Actions and named in the tests with the flow and the block form of the filter.
 - [ ] A trigger the rule cannot read for certain is named as such, with its file and line, and is never taken for either answer silently.
 - [ ] The two cases of https://github.com/octomation/vanity-action/issues/11 end with the minimal `cd.yml` written, and that issue is closed by the release of vanity-action that carries the rule.
+- [ ] A job that a hub skill writes for a tag starts only on the tags its channel publishes. A release workflow that also runs on prerelease tags, such as `v1.2.0-rc1`, gets a job condition that leaves them out, the same in every channel. Today the job that announces in the changelog takes the condition of the release job: on a prerelease tag it starts and mints the token of the publisher before `publish` answers "only stable releases are announced", while the job `hub` of the same workflow is skipped.
 - [ ] The documentation of each skill states the rule in the same words.
 
 ## Out of scope

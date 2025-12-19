@@ -28,6 +28,7 @@ examples/link.json      the link of the example release, #ChangelogRef, rewritte
 skills/changelog-action/ the connection skill: SKILL.md, the AGENTS.md blocks, the templates of the jobs and the check, connect.mjs
 tests/                  unit tests and the publication against an in-memory GitHub; tests/skill.test.mjs runs the skill
 tests/fixtures/showcase the changelog showcase of the made-up family of the contract
+tests/fixtures/skill    the job changelog as v0.3.1 of the skill wrote it, which connect brings to the matrix
 docs/                   the site at changelog-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/ the release notes, also the bodies of the GitHub releases
 docs/public/thumb.png   the picture of the project, rendered from docs/scripts/thumb.html

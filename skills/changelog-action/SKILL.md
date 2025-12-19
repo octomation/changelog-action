@@ -56,8 +56,11 @@ on the project's site, `{tag}` for the tag), `--project` (the name in the
 changelog when it is not the repository name), `--note` (the note when it is
 not `docs/content/changelog/{tag}.md`). A second run without them keeps the
 values the region holds, or those of an announcement step of the workflows.
-`--no-workflow` changes `AGENTS.md` only; `--repo <dir>` runs on another
-checkout.
+`--no-workflow` changes `AGENTS.md` only, and its block names the workflows
+as they are: the rows of the job `changelog`, and the changelog the region
+of `cd.hub.yml` links to, which the report names when `--catalog-repository`
+differs; a job of v1 keeps the block it has until a run with the workflows
+makes it the matrix; `--repo <dir>` runs on another checkout.
 
 The link region is written by the action's own command, `changelog-action
 connect`, run with `npx` at the tag of this skill's version; `--action <dir>`
@@ -171,9 +174,23 @@ case. It changes:
   the pin and the inputs of every later run) and makes the GitHub release
   from it: the job
   `hub` after the job that releases ([templates/hub.job.yml](templates/hub.job.yml)),
-  and the job `changelog` (region `# hub:announce:changelog v1`,
+  and the job `changelog` (region `# hub:announce:changelog v2`,
   [templates/announce.changelog.yml](templates/announce.changelog.yml)), which
-  announces the release in each changelog with a token of the GitHub App. A
+  announces the release in every changelog of its list with a token of the
+  GitHub App: the rows of `strategy.matrix.include`, `- { owner: <owner>,
+  repo: <name> }` each, one job per row with `fail-fast: false`, so that one
+  changelog that refuses stops no other and is rerun on its own. A person adds a
+  row to announce in one more changelog and deletes one to stop. The row of
+  the changelog the other hubs link to stays: to stop announcing there,
+  connect with another `--catalog-repository` first, then delete it. A
+  matrix needs a row: an empty list is left to a person, who puts a row
+  back; connect
+  keeps the rows, in their order and case aside once each, and adds the
+  changelog of `--catalog-repository` at the end when it is missing. Only
+  the rows of the job `changelog` count: a step of the region that names a
+  changelog of its own instead of the row, or another job of the region
+  that announces, is left to a person. A region
+  of v1, a pair of steps per changelog, becomes v2 with the same changelogs. A
   workflow that takes a `tag` by hand on `workflow_dispatch` also announces
   that tag on a dispatch from `main`. The job that releases is the one job
   with a step of its own that makes the release (GoReleaser or a GitHub
@@ -385,8 +402,11 @@ In detail:
   `hub:release:changelog` are written into only when they stand between
   the steps of a job, at the column of its dashes.
 - The regions are written whole: a hand edit inside them, such as `thumb`
-  or `kind` of the announcement, goes on the next run. Keep such inputs
+  or `kind` of the announcement, goes on the next run; the rows of the
+  matrix of the job `changelog` are the one exception. Keep such inputs
   outside the markers.
+- A matrix holds at most 256 jobs: the job `changelog` announces in at most
+  256 changelogs; with more rows it is left to a person.
 - A workflow the skill writes keeps CRLF line ends, the new lines too;
   `cd.hub.yml` is the exception: the action's connect writes it with LF
   only, so one with a carriage return is left to a person. Jobs added to a

@@ -19,7 +19,9 @@
 //
 // The job changelog announces the release after it is published, as the
 // action asks: a job of the release workflow between the markers
-// `# hub:announce:changelog v1` and `# /hub:announce:changelog`.
+// `# hub:announce:changelog v2` and `# /hub:announce:changelog`, one job of
+// a matrix per changelog, its row. A region of v1, a pair of steps per
+// changelog, is read and replaced by v2 with the same changelogs.
 //
 // The plan writes what could compete only on proof that nothing competes,
 // and the proof never rests on recognising a release command:
@@ -487,6 +489,8 @@ export const MATRIX = '${{ matrix.owner }}/${{ matrix.repo }}'
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 // a plain scalar YAML may read as no string: a number, a boolean or null
 const TYPED = /^(?:[-+]?(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9_]+)(?:[eE][-+]?[0-9]+)?|0x[0-9a-f_]+|0o[0-7_]+|0b[01_]+|[-+]?\.(?:inf|nan)|y|n|yes|no|true|false|on|off|null)$/i
+// MATRIX_MAX is the most jobs a matrix makes, GitHub's limit
+export const MATRIX_MAX = 256
 
 // matrixRows reads the changelogs of a job from its matrix: { catalogs },
 // one per row of a literal strategy.matrix.include, in order, each row a
@@ -502,9 +506,10 @@ export function matrixRows(job, lines) {
   const keys = Object.keys(matrix)
   if (keys.length !== 1 || keys[0] !== 'include') return why(`the matrix has ${keys.filter((k) => k !== 'include').join(', ') || 'no include'}, and only include is read`)
   const rows = matrix.include
+  // include: with nothing under it, or [ ]
+  if (rows === null || (Array.isArray(rows) && !rows.length)) return why('include has no rows, and a matrix needs one: put back the row of the changelog the other hubs link to')
   const list = Array.isArray(rows) ? where.get(rows) : null
   if (!list) return why('include is not a block list of rows')
-  if (!rows.length) return why('include has no rows')
   const catalogs = []
   for (const [i, row] of rows.entries()) {
     const n = list.items[i]
@@ -570,10 +575,17 @@ export function actionSteps(lines, { self = false } = {}) {
       return p ? [{ s, job: j.name, value: j.value, start: p.n, end: p.end }] : []
     }),
   )
+  // the rows of a matrix read for certain hold owner/name values only, which
+  // may spell the action's name as data; a comment there still counts
+  const data = new Set(jobs.flatMap((j) => {
+    const list = matrixRows(j.value, lines).why ? null : where.get(j.value.strategy.matrix.include)
+    return list ? Array.from({ length: list.end - list.n + 1 }, (_, k) => list.n + k).filter((n) => !naming(lines[n].slice(content(lines[n]).length), self)) : []
+  }))
   const steps = []
   const other = []
   const seen = new Set()
   for (const i of marks) {
+    if (data.has(i)) continue
     const f = all.find((x) => x.start <= i && i <= x.end)
     if (!f) {
       other.push({ line: i, why: 'it names the action outside a step read for certain' })
@@ -603,7 +615,7 @@ export function announceRegion(lines, file) {
   const opens = lines.flatMap((l, i) => (!text.has(i) && OPEN_JOB.test(l) ? [i] : []))
   const closes = lines.flatMap((l, i) => (!text.has(i) && CLOSE_JOB.test(l) ? [i] : []))
   if (!opens.length && !closes.length) return null
-  if (opens.length !== 1 || closes.length !== 1 || closes[0] < opens[0]) return new Error(`${file}:${[...opens, ...closes].sort((a, b) => a - b)[0] + 1}: the markers # hub:announce:${CHANNEL} v1 and # /hub:announce:${CHANNEL} are not one pair`)
+  if (opens.length !== 1 || closes.length !== 1 || closes[0] < opens[0]) return new Error(`${file}:${[...opens, ...closes].sort((a, b) => a - b)[0] + 1}: the markers # hub:announce:${CHANNEL} vN and # /hub:announce:${CHANNEL} are not one pair`)
   return { start: opens[0], end: closes[0], version: Number(OPEN_JOB.exec(lines[opens[0]])[2]) }
 }
 
@@ -614,6 +626,7 @@ export function announceRegion(lines, file) {
 function announceState(all, file, self) {
   const manual = []
   const publish = []
+  const rows = []
   let held = null
   for (const w of all) {
     try {
@@ -626,13 +639,30 @@ function announceState(all, file, self) {
     const lines = split(w.text).lines
     const r = w.file === file ? announceRegion(lines, file) : null
     if (r instanceof Error) throw r
-    if (r) held = r
+    if (r) {
+      held = r
+      // a job of the region with a matrix holds its changelogs in the rows,
+      // whatever its steps say: read for certain, or left to a person
+      const j = certain(w).layout.jobs.find((j) => r.start < j.start && j.start < r.end && j.name.toLowerCase() === CHANNEL)
+      if (j && Object.hasOwn(j.value, 'strategy')) {
+        const m = matrixRows(j.value, lines)
+        if (m.why) manual.push(`${w.file}:${j.start + 1}: the job ${j.name} of the region hub:announce:${CHANNEL} has a matrix the skill cannot read: ${m.why}`)
+        else rows.push(...m.catalogs)
+      }
+    }
     const { steps, other } = actionSteps(lines, { self })
     for (const o of other) manual.push(`${w.file}:${o.line + 1}: ${o.why}`)
     for (const s of steps) {
       if (s.command === 'check' || (s.command === 'link' && w.file === HUB)) continue
       if (s.command === 'link') manual.push(`${w.file}:${s.line + 1}: a step of the action links outside ${HUB}`)
-      else publish.push({ ...s, file: w.file, mine: Boolean(r) && r.start <= s.start && s.end <= r.end })
+      else {
+        const mine = Boolean(r) && r.start <= s.start && s.end <= r.end
+        // from v2 on, the rows of the region are its changelogs: a step there
+        // that names another is not guessed at
+        if (mine && s.job.toLowerCase() !== CHANNEL) manual.push(`${w.file}:${s.line + 1}: the job ${s.job} of the region hub:announce:${CHANNEL} announces with the action, and only the job ${CHANNEL} does there`)
+        else if (mine && r.version >= 2 && !s.matrix) manual.push(`${w.file}:${s.line + 1}: a step of the region hub:announce:${CHANNEL} v${r.version} announces in ${s.catalogs.join(', ') || 'a changelog it does not name'} instead of the row of its matrix`)
+        publish.push({ ...s, file: w.file, mine })
+      }
     }
   }
   const own = publish.filter((s) => !s.mine)
@@ -644,7 +674,7 @@ function announceState(all, file, self) {
     const job = own[0].job
     return { kind: 'own', job, line: own[0].line, catalogs: uniqueRepositories(own.filter((s) => s.job === job).flatMap((s) => s.catalogs)) }
   }
-  return { kind: held ? 'region' : null, job: CHANNEL, catalogs: uniqueRepositories(publish.flatMap((s) => s.catalogs)) }
+  return { kind: held ? 'region' : null, version: held?.version, job: CHANNEL, catalogs: uniqueRepositories([...rows, ...publish.flatMap((s) => s.catalogs)]), steps: publish.length, bound: publish.every((s) => s.matrix && s.job.toLowerCase() === CHANNEL), rows }
 }
 
 // announceJob puts the region of the job changelog into the release
@@ -673,9 +703,10 @@ export function announceJob(lines, { file, text }, report) {
 }
 
 // announceText makes the region of the job changelog from the templates:
-// one token and one announcement per changelog repository; job is the job
-// that releases. dispatch: the workflow takes a tag by hand; dryRun: the
-// name of its boolean input of a dry run, passed on to every announcement.
+// one row of the matrix per changelog repository, and one token and one
+// announcement that read the row; job is the job that releases. dispatch:
+// the workflow takes a tag by hand; dryRun: the name of its boolean input
+// of a dry run, passed on to the announcement.
 export function announceText(templates, { job, catalogs, inputs, dispatch, dryRun = null, self }) {
   const ifs = dispatch
     ? `\${{ !cancelled() && needs.${job}.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}`
@@ -685,11 +716,21 @@ export function announceText(templates, { job, catalogs, inputs, dispatch, dryRu
     ? ['      # the code that runs: the tag on a tag push, main on a dispatch', '      - name: Checkout the action', "        if: steps.secrets.outputs.ready == 'true'", '        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1', "        with: { ref: '${{ github.sha }}', persist-credentials: false }"]
     : []
   const extra = dryRun ? [...inputs, `          dry-run: \${{ inputs.${dryRun} || false }}`] : inputs
-  const steps = catalogs.map((catalog, i) => withInputs(fill(templates['announce.step.yml'], catalog).replaceAll('<id>', () => (i ? `token-${i + 1}` : 'token')).replaceAll('<source-tag>', () => tag), extra))
-  return templates['announce.changelog.yml']
+  // the inputs go in last, so that no placeholder is read in their text
+  const text = templates['announce.changelog.yml']
     .replaceAll('<job>', () => job)
     .replace('<if>', () => ifs)
-    .replace('<announcements>\n', () => [...checkout, ...steps.map((s) => s.replace(/\n$/, ''))].join('\n') + '\n')
+    .replace('<rows>\n', () => catalogs.map((c) => `${row(c)}\n`).join(''))
+    .replace('<checkout>\n', () => checkout.map((l) => `${l}\n`).join(''))
+    .replace('<source-tag>', () => tag)
+  return withInputs(text, extra)
+}
+
+// row is the line of a changelog in the matrix of the job changelog; a value
+// YAML would read as no string, or one that starts with a dash, is quoted.
+const row = (catalog) => {
+  const [owner, repo] = catalog.split('/').map((v) => (TYPED.test(v) || v.startsWith('-') ? `'${v}'` : v))
+  return `          - { owner: ${owner}, repo: ${repo} }`
 }
 
 // fill puts a changelog repository into a text: <catalog-repository>,
@@ -730,15 +771,25 @@ function findRelease(all) {
 // announcement is how the release is announced now: { kind, file, job,
 // catalogs }, kind region (the job of this skill, its catalogs in order) or
 // own (a job of the project that announces with the action outside the
-// region); null when nothing announces or it cannot be told for certain
-// (plan names it).
+// region); { manual } when a workflow cannot be read for certain, or how
+// the release workflow, else the one workflow that holds the region,
+// announces cannot be told; null when nothing announces or no workflow
+// releases nor holds the region (plan names it).
 export function announcement(root, { self = own(root) } = {}) {
   const all = workflows(root)
-  const { tagged } = findRelease(all)
-  if (tagged.length !== 1) return null
+  const { tagged, blockers } = findRelease(all)
+  const unsure = blockers.filter((b) => b.unsure)
+  if (unsure.length) return { manual: unsure.map((b) => `${b.w.file}:${b.n + 1}: it cannot be read for certain (${b.unsure}), so how the release is announced cannot be told`) }
+  // with no one release workflow, the workflow that holds the region, when
+  // one does
+  const holders = all.filter((w) => announceRegion(split(w.text).lines, w.file) !== null)
+  const file = tagged.length === 1 ? tagged[0].w.file : tagged.length === 0 && holders.length === 1 ? holders[0].file : null
+  if (!file && holders.length) return { manual: [`${holders.map((w) => w.file).join(', ')}: the region hub:announce:${CHANNEL} is held, and the workflow that releases cannot be told (${tagged.length} push tags), so how the release is announced cannot be told`] }
+  if (!file) return null
   try {
-    const s = announceState(all, tagged[0].w.file, self)
-    return s.kind ? { ...s, file: tagged[0].w.file } : null
+    const s = announceState(all, file, self)
+    if (s.manual) return { manual: s.manual, file }
+    return s.kind ? { ...s, file } : null
   } catch {
     return null
   }
@@ -790,9 +841,9 @@ const CD = '.github/workflows/cd.yml'
 // job found for certain, the check of CI. hub: the text of cd.hub.yml the
 // action's connect gives, written with the rest. Every file to write passes
 // the post-condition (wellFormed, then the two rules again on what would be
-// there), or is left as it is and named. announce is { job, catalogs } of
-// the job that announces after the plan, or null when that is left to a
-// person. catalog: the changelog the other hubs link to, which the check of
+// there), or is left as it is and named. announce is { kind (own or
+// region), job, catalogs } of the job that announces after the plan, or
+// null when that is left to a person. catalog: the changelog the other hubs link to, which the check of
 // CI names, the first of catalogs unless given.
 export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs, hub = null, self = own(root), lint = null, seam = {} }) {
   const writes = new Map()
@@ -878,9 +929,12 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
         if (s.manual) manual.push(...s.manual.map((m) => `${m}: ${BY_HAND_JOB}`))
         else if (s.kind === 'own') {
           report.push(`${file}:${s.line + 1}: the job ${s.job} announces the release with ${ACTION} already: it is the project's own and left as it is, and the job ${CHANNEL} is not added. To let this skill keep the announcement, remove that job and run the skill again`)
-          announce = { job: s.job, catalogs: s.catalogs }
+          announce = { kind: 'own', job: s.job, catalogs: s.catalogs }
         } else if (!s.kind && clash) manual.push(`${file}:${clash.start + 1}: a job ${clash.name} is there already and does not announce with ${ACTION}: ${BY_HAND_JOB.replace('settle it', 'rename that job')}`)
-        else {
+        else if (catalogs.length > MATRIX_MAX) {
+          const at = announceRegion(f.lines, file)?.start ?? found.job.start
+          manual.push(`${file}:${at + 1}: the job ${CHANNEL} would list ${catalogs.length} changelogs, and a matrix makes at most ${MATRIX_MAX} jobs: ${BY_HAND_JOB.replace('settle it', 'delete rows')}`)
+        } else {
           const text = announceText(templates, { job, catalogs, inputs, dispatch: d.tag, dryRun: d.dryRun, self })
           // a workflow that declares the secrets of its callers reads no other
           const call = declared(f.lines)
@@ -890,7 +944,7 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
           else {
             f.lines = announceJob(f.lines, { file, text }, report)
             f.trailing = true
-            announce = { job: CHANNEL, catalogs }
+            announce = { kind: 'region', job: CHANNEL, catalogs }
             mine = true
           }
         }
@@ -990,7 +1044,9 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
   //     cd.hub.yml takes: its inputs and secrets (check, by callable).
   // 10. A cd.yml it writes is the one workflow, as planned, that can run on
   //     a push of a tag (findRelease).
-  // 11. The job changelog it writes is the one announcement, as planned
+  // 11. The job changelog it writes is the one announcement, as planned:
+  //     one step of the action that reads the row of the matrix, whose rows
+  //     are the changelogs planned, each once, in their order
   //     (announceState).
   // 12. A new file does not go over one whose name differs only in case.
   // 13. Line ends stay as they are: a CRLF file stays CRLF, and a file with
@@ -1068,7 +1124,9 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
     // the job changelog the skill writes is the one announcement
     if (mine && writes.has(release.file)) {
       const s = announceState(after(), release.file, self)
+      const want = catalogs.map((c) => c.toLowerCase()).join(', ')
       if (s.kind !== 'region') drop(release.file, { line: 0, why: `the job ${CHANNEL} would not be the one announcement (${s.manual?.[0] ?? 'none read'})` })
+      else if (s.steps !== 1 || !s.bound || s.rows.map((c) => c.toLowerCase()).join(', ') !== want) drop(release.file, { line: 0, why: `the job ${CHANNEL} would not announce in ${want} by one step that reads the row of its matrix, as planned (${s.steps} steps, rows ${s.rows.join(', ') || 'none'})` })
     }
     again = writes.size < count
   }
@@ -1267,9 +1325,10 @@ function outputsOf(job, callee) {
   }
 }
 
-// secretsOf lists the secrets a text names (the context, not a step
-// secrets), GITHUB_TOKEN aside, upper case.
-const secretsOf = (text) => new Set([...text.matchAll(/(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_]*)/gi)].map((m) => m[1].toUpperCase()).filter((n) => n !== 'GITHUB_TOKEN'))
+// secretsOf lists the secrets a text the skill writes names (the context,
+// not a step secrets), GITHUB_TOKEN aside, upper case; the rows of its
+// matrix are owner/name data, whatever they spell.
+const secretsOf = (text) => new Set([...text.replace(/^ *- \{ owner: [^\n]*\}$/gm, '').matchAll(/(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_]*)/gi)].map((m) => m[1].toUpperCase()).filter((n) => n !== 'GITHUB_TOKEN'))
 
 // callable tells whether a job that calls the workflow text with the inputs
 // given (names) and secrets: inherit meets the interface the text declares:
@@ -1453,7 +1512,14 @@ export function wellFormed(before, after, file, { now = () => undefined, then = 
     for (const g of regionsOf(r.lines)) {
       const inside = (n) => n !== undefined && n >= g.start && n <= g.end
       const jobs = r.layout.jobs.filter((j) => inside(j.start)).map((j) => j.name.toLowerCase())
-      const steps = r.layout.jobs.flatMap((j) => (Array.isArray(j.value.steps) ? j.value.steps : []).flatMap((s) => (s && typeof s === 'object' && s.id != null && inside(where.get(s)?.n) ? [String(s.id).toLowerCase()] : [])))
+      // steps.<id> reads a step of its own job: the ids of a job the region
+      // holds whole are read nowhere outside it
+      const whole = (j, k) => {
+        let last = (r.layout.jobs[k + 1]?.start ?? r.layout.end) - 1
+        while (last > j.start && content(r.lines[last]).trim() === '') last--
+        return inside(j.start) && inside(last)
+      }
+      const steps = r.layout.jobs.filter((j, k) => !whole(j, k)).flatMap((j) => (Array.isArray(j.value.steps) ? j.value.steps : []).flatMap((s) => (s && typeof s === 'object' && s.id != null && inside(where.get(s)?.n) ? [String(s.id).toLowerCase()] : [])))
       // the outputs of a job of the region, by job: job/output
       const outputs = r.layout.jobs.filter((j) => inside(j.start)).flatMap((j) => Object.keys(j.value.outputs && typeof j.value.outputs === 'object' ? j.value.outputs : {}).map((o) => `${j.name}/${o}`.toLowerCase()))
       out.set(g.kind, { jobs: new Set(jobs), steps: new Set(steps), outputs: new Set(outputs) })

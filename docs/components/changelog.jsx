@@ -65,7 +65,7 @@ export function ReleaseStage() {
           <div className="cl-job cl-beat" style={{ '--d': 2 }}>
             <span className="cl-job-dot" aria-hidden="true" />
             <span><b>changelog</b> · Announcing the release</span>
-            <small>uses: octomation/changelog-action@v0.4.0</small>
+            <small>uses: octomation/changelog-action@v0.4.1</small>
           </div>
         </section>
 
@@ -98,7 +98,7 @@ export function ReleaseStage() {
       </div>
 
       <div className="cl-goget">
-        <p className="cl-beat" key={`up-${run}`} style={{ '--d': 9.2 }}><b>Written-by:</b> octomation/changelog-action@v0.4.0</p>
+        <p className="cl-beat" key={`up-${run}`} style={{ '--d': 9.2 }}><b>Written-by:</b> octomation/changelog-action@v0.4.1</p>
         <p className="cl-beat cl-term-out" key={`done-${run}`} style={{ '--d': 9.8 }}>decision=publish changed=true</p>
         <button type="button" className="cl-replay" onClick={() => setRun(run + 1)}>Run it again <span aria-hidden="true">↻</span></button>
       </div>
@@ -124,7 +124,7 @@ export function JobFigure() {
         {'  '}{k('steps')}:{'\n'}
         {'    '}- {k('id')}: changelog {c('# the App, for the changelog repository')}{'\n'}
         {'      '}{k('uses')}: {s('actions/create-github-app-token@v3.4.0')}{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/changelog-action@v0.4.0')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/changelog-action@v0.4.1')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
         <span className="hl">{'        '}{k('token')}: {'${{ steps.changelog.outputs.token }}'}</span>{'\n'}
         <span className="hl">{'        '}{k('catalog-repository')}: acme/changelog</span>{'\n'}
@@ -246,7 +246,7 @@ export function RecordFigure() {
         <span className="hl">{'  '}{k('"description"')}: {s('"Track active deadlines in a local Markdown vault."')},</span>{'\n'}
         {'  '}{k('"links"')}: {'{'} {k('"release"')}: {s('"https://github.com/…/v0.1.1"')}, … {'}'},{'\n'}
         {'  '}{k('"thumb"')}: {s('"2026-12-03-v0.1.1.png"')},{'\n'}
-        {'  '}{k('"written_by"')}: {s('"octomation/changelog-action@v0.4.0"')},{'\n'}
+        {'  '}{k('"written_by"')}: {s('"octomation/changelog-action@v0.4.1"')},{'\n'}
         {'  '}{k('"neighbors"')}: []{'\n'}
         {'}'}
       </pre>

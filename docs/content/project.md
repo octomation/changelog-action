@@ -17,15 +17,15 @@ The note lives at `docs/content/changelog/vX.Y.Z.md`, or at the path given by th
 - **`description`** is one line of at most 400 characters; runs of whitespace collapse to one space. Without it, the announcement's `description` is `null`.
 - **The body** is not announced: the announcement links to the GitHub release, and to the note itself through `notes-url` when the project's site shows it.
 
-The note of changelog-action v0.4.0 is an example:
+The note of changelog-action v0.4.1 is an example:
 
 ```md
 ---
-title: v0.4.0 — One row per changelog.
-description: The release workflow lists the changelogs a release is announced in, one row each in the matrix of the job changelog that the skill writes, and connect keeps the list; the skill's flags --maker-repository and --no-maker-repository are gone.
+title: v0.4.1 — The markers of the skill are v1 again.
+description: The skill writes the block of AGENTS.md and the job changelog of the release workflow under the markers hub:changelog v1 and hub:announce:changelog v1 again. v0.4.0 raised both to v2, and the number of a marker moves only when it has to.
 ---
 
-# v0.4.0 — One row per changelog.
+# v0.4.1 — The markers of the skill are v1 again.
 ```
 
 Check the note and the picture before the release exists with the action's own [`command: check`](/reference/#command-check) in the release workflow: it builds the announcement the release would get and checks it as the publication will, so that the announcement is never refused after the release is out. A project's own release check can also refuse a slogan over 48 characters before the tag.

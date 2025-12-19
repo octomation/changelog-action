@@ -19,9 +19,10 @@
 //
 // The job changelog announces the release after it is published, as the
 // action asks: a job of the release workflow between the markers
-// `# hub:announce:changelog v2` and `# /hub:announce:changelog`, one job of
-// a matrix per changelog, its row. A region of v1, a pair of steps per
-// changelog, is read and replaced by v2 with the same changelogs.
+// `# hub:announce:changelog v1` and `# /hub:announce:changelog`, one job of
+// a matrix per changelog, its row. A region whose job has no matrix, a pair
+// of steps per changelog as v0.3 wrote it, is read and replaced by the
+// matrix with the same changelogs: the form tells them apart, not the number.
 //
 // The plan writes what could compete only on proof that nothing competes,
 // and the proof never rests on recognising a release command:
@@ -526,7 +527,8 @@ export function matrixRows(job, lines) {
     if (!REPO.test(catalog)) return why(`${at}: ${catalog} is not owner/name`)
     catalogs.push(catalog)
   }
-  return { catalogs }
+  // span: the lines of the rows, the first to the last
+  return { catalogs, span: [list.items[0], list.end] }
 }
 
 // stepOf reads a step that names the action as the action does: { command,
@@ -644,7 +646,8 @@ function announceState(all, file, self) {
       // a job of the region with a matrix holds its changelogs in the rows,
       // whatever its steps say: read for certain, or left to a person
       const j = certain(w).layout.jobs.find((j) => r.start < j.start && j.start < r.end && j.name.toLowerCase() === CHANNEL)
-      if (j && Object.hasOwn(j.value, 'strategy')) {
+      r.matrix = Boolean(j && Object.hasOwn(j.value, 'strategy'))
+      if (r.matrix) {
         const m = matrixRows(j.value, lines)
         if (m.why) manual.push(`${w.file}:${j.start + 1}: the job ${j.name} of the region hub:announce:${CHANNEL} has a matrix the skill cannot read: ${m.why}`)
         else rows.push(...m.catalogs)
@@ -657,10 +660,10 @@ function announceState(all, file, self) {
       if (s.command === 'link') manual.push(`${w.file}:${s.line + 1}: a step of the action links outside ${HUB}`)
       else {
         const mine = Boolean(r) && r.start <= s.start && s.end <= r.end
-        // from v2 on, the rows of the region are its changelogs: a step there
+        // the rows of a job with a matrix are its changelogs: a step there
         // that names another is not guessed at
         if (mine && s.job.toLowerCase() !== CHANNEL) manual.push(`${w.file}:${s.line + 1}: the job ${s.job} of the region hub:announce:${CHANNEL} announces with the action, and only the job ${CHANNEL} does there`)
-        else if (mine && r.version >= 2 && !s.matrix) manual.push(`${w.file}:${s.line + 1}: a step of the region hub:announce:${CHANNEL} v${r.version} announces in ${s.catalogs.join(', ') || 'a changelog it does not name'} instead of the row of its matrix`)
+        else if (mine && r.matrix && !s.matrix) manual.push(`${w.file}:${s.line + 1}: a step of the region hub:announce:${CHANNEL} v${r.version} announces in ${s.catalogs.join(', ') || 'a changelog it does not name'} instead of the row of its matrix`)
         publish.push({ ...s, file: w.file, mine })
       }
     }
@@ -674,7 +677,7 @@ function announceState(all, file, self) {
     const job = own[0].job
     return { kind: 'own', job, line: own[0].line, catalogs: uniqueRepositories(own.filter((s) => s.job === job).flatMap((s) => s.catalogs)) }
   }
-  return { kind: held ? 'region' : null, version: held?.version, job: CHANNEL, catalogs: uniqueRepositories([...rows, ...publish.flatMap((s) => s.catalogs)]), steps: publish.length, bound: publish.every((s) => s.matrix && s.job.toLowerCase() === CHANNEL), rows }
+  return { kind: held ? 'region' : null, version: held?.version, job: CHANNEL, catalogs: uniqueRepositories([...rows, ...publish.flatMap((s) => s.catalogs)]), steps: publish.length, bound: publish.every((s) => s.matrix && s.job.toLowerCase() === CHANNEL), pairs: Boolean(held) && !held.matrix, rows }
 }
 
 // announceJob puts the region of the job changelog into the release
@@ -905,9 +908,32 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
         const fit = target === undefined ? { line: 0, why: 'it does not exist' } : callable(target, Object.keys(want.with ?? {}))
         const misfit = fit && `${HUB}:${fit.line + 1}: ${fit.why}`
         // any other mention of cd.hub.yml, comments aside, may run the hub
-        // already, by a workflow that calls it in turn
+        // already, by a workflow that calls it in turn. A changelog
+        // repository may bear the name: the rows of the matrix of a job
+        // changelog, read for certain as { owner, repo }, name repositories
+        // and run nothing, so their lines are no mention
+        const rowLines = (w) => {
+          const at = new Set()
+          let doc
+          try {
+            doc = certain(w)
+          } catch (err) {
+            if (!(err instanceof Unsure)) throw err
+            return at
+          }
+          const ls = split(w.text).lines
+          for (const j of doc.layout.jobs) {
+            if (j.name.toLowerCase() !== CHANNEL || !j.value || typeof j.value !== 'object' || !Object.hasOwn(j.value, 'strategy')) continue
+            const m = matrixRows(j.value, ls)
+            if (m.span) for (let i = m.span[0]; i <= m.span[1]; i++) at.add(i)
+          }
+          return at
+        }
         const direct = (w, i) => w.file === file && callers.length === 1 && i >= callers[0].start && i <= callers[0].end
-        const elsewhere = all.filter((w) => w.file !== HUB).flatMap((w) => split(w.text).lines.flatMap((l, i) => (/cd\.hub\.yml/i.test(content(l)) && !direct(w, i) ? [`${w.file}:${i + 1}`] : [])))
+        const elsewhere = all.filter((w) => w.file !== HUB).flatMap((w) => {
+          const rows = rowLines(w)
+          return split(w.text).lines.flatMap((l, i) => (/cd\.hub\.yml/i.test(content(l)) && !rows.has(i) && !direct(w, i) ? [`${w.file}:${i + 1}`] : []))
+        })
         if (elsewhere.length) manual.push(`${elsewhere[0]}: it names cd.hub.yml outside the call of the release workflow (${elsewhere.join(', ')}): the hub may run from there already, so no job hub is added; check it, or add the job of templates/hub.job.yml by hand`)
         else if (callers.length > 1) manual.push(`${file}:${callers[1].start + 1}: the jobs ${callers.map((j) => j.name).join(' and ')} call ${CALL}: keep one`)
         else if (callers.length === 1) {

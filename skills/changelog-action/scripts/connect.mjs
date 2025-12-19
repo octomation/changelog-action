@@ -98,11 +98,11 @@ export function runner({ root, action, version: v }) {
 // uses and the lines of the inputs the job and the check share.
 export function linkRegion(text) {
   const lines = text.split('\n')
-  const start = lines.findIndex((l) => new RegExp(`^\\s*# hub:link:${CHANNEL} v[0-9]+$`).test(l))
-  const end = lines.findIndex((l) => new RegExp(`^\\s*# /hub:link:${CHANNEL}$`).test(l))
+  const start = lines.findIndex((l) => new RegExp(`^\\s*# hub:link:${CHANNEL} v[0-9]+\\s*$`).test(l))
+  const end = lines.findIndex((l) => new RegExp(`^\\s*# /hub:link:${CHANNEL}\\s*$`).test(l))
   if (start < 0 || end < start) return null
   const body = lines.slice(start, end)
-  const uses = body.map((l) => /^\s+uses:\s*(.+?)\s*$/.exec(l)?.[1]).find(Boolean)
+  const uses = body.map((l) => /^\s+(?:-\s+)?uses:\s*(.+?)\s*$/.exec(l)?.[1]).find(Boolean)
   const inputs = body.filter((l) => /^\s+(project|notes-url|note):\s/.test(l)).map((l) => l.replace(/^\s+/, ' '.repeat(10)))
   const value = (key) => {
     const v = body.map((l) => new RegExp(`^\\s+${key}:\\s*(.+?)\\s*$`).exec(l)?.[1]).find(Boolean)
@@ -247,7 +247,16 @@ export function connect({ path = '.', catalog, notesUrl, project, note, action, 
   const linkTo = !workflow && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(link?.catalog ?? '') ? link.catalog : catalog
   if (!same(linkTo, catalog)) lines.push(`${HUB}: the other hubs link to ${linkTo}, not ${catalog}: connect without --no-workflow to link them to ${catalog}; until then the block names ${linkTo}, as ${HUB} does`)
   if (!workflow && held?.kind === 'region' && !held.catalogs.some((c) => same(c, linkTo))) lines.push(`${held.file}: the job ${CHANNEL} does not announce in ${linkTo}, the changelog the other hubs link to: connect without --no-workflow to add its row`)
-  const inputs = link ? { lines: link.inputs, project: project || link.project, notesUrl: notesUrl || link.notesUrl, note: note || link.note } : { lines: [], project, notesUrl, note }
+  // without the workflows the link region is not written, so it keeps its
+  // inputs and the block names those: a flag that says otherwise is told;
+  // a note at its default says nothing else than a region without one
+  const asIs = !workflow && Boolean(link)
+  if (asIs) {
+    for (const [flag, given, has] of [['--project', project, link.project], ['--notes-url', notesUrl, link.notesUrl], ['--note', note, link.note]]) {
+      if (given && given !== (has || (flag === '--note' ? DEFAULT_NOTE : ''))) lines.push(`${HUB}: ${flag} ${given} is not taken with --no-workflow: the region hub:link:${CHANNEL} holds ${has || 'none'}, and the block names what it holds; connect without --no-workflow to change it`)
+    }
+  }
+  const inputs = link ? { lines: link.inputs, project: asIs ? link.project : project || link.project, notesUrl: asIs ? link.notesUrl : notesUrl || link.notesUrl, note: asIs ? link.note : note || link.note } : { lines: [], project, notesUrl, note }
 
   // 2. the release workflow and CI, planned before anything is written
   const noteText = (inputs.note || DEFAULT_NOTE).replaceAll("'", "''")
@@ -260,11 +269,11 @@ export function connect({ path = '.', catalog, notesUrl, project, note, action, 
   // the job the block names: the one that announces after the plan; with
   // the announcement left to a person the block hub:changelog is not
   // written, as it would name a job that does not announce
-  // without the workflows the block names the job as it is; a job of v1,
-  // pairs of steps, keeps the block it has until the job is a matrix
-  const v1 = !p && held?.kind === 'region' && held.version < 2
-  if (v1) lines.push(`${held.file}: the job ${CHANNEL} is of v${held.version}, a pair of steps per changelog: connect without --no-workflow to make it the matrix; the block hub:${CHANNEL} stays as it is until then`)
-  const announced = p ? p.announce : held?.manual || v1 ? null : held?.kind ? held : { kind: 'region', job: CHANNEL, catalogs }
+  // without the workflows the block names the job as it is; a job of
+  // pairs of steps keeps the block it has until the job is a matrix
+  const pairs = !p && held?.kind === 'region' && held.pairs
+  if (pairs) lines.push(`${held.file}: the job ${CHANNEL} is a pair of steps per changelog: connect without --no-workflow to make it the matrix; the block hub:${CHANNEL} stays as it is until then`)
+  const announced = p ? p.announce : held?.manual || pairs ? null : held?.kind ? held : { kind: 'region', job: CHANNEL, catalogs }
 
   // 3. AGENTS.md
   const agents = join(root, 'AGENTS.md')
@@ -289,7 +298,7 @@ export function connect({ path = '.', catalog, notesUrl, project, note, action, 
   }
   const dry = dryRun ? ' (dry run: not written)' : ''
   lines.push(r.changed ? `AGENTS.md: ${existed ? 'updated' : 'written'} with hub:presentation${announced ? ` and hub:${CHANNEL}` : ''}${dry}` : 'AGENTS.md: up to date')
-  if (!announced && !v1) lines.push(`AGENTS.md: the block hub:${CHANNEL} is neither written nor changed while the announcement is left to a person`)
+  if (!announced && !pairs) lines.push(`AGENTS.md: the block hub:${CHANNEL} is neither written nor changed while the announcement is left to a person`)
   lines.push(...r.report)
   const kept = /# v([0-9]+\.[0-9]+\.[0-9]+)$/.exec(uses)?.[1]
   if (kept && kept !== run.version) lines.push(`the region hub:link:${CHANNEL} keeps the pin of ${ACTION} v${kept}, and the job, the check and the block take it: v${run.version} could not be resolved now; connect again with the network to pin v${run.version}`)

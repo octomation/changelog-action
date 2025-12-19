@@ -19,9 +19,9 @@ compatibility: >-
   --catalog-repository the changelog, from GitHub.
 metadata:
   author: octomation
-  version: "0.4.0"
+  version: "0.4.1"
   tool: changelog-action
-  tool-version-range: ">=0.4.0 <0.5.0"
+  tool-version-range: ">=0.4.1 <0.5.0"
   summary: "Announces a project's releases in a changelog of Hugs: AGENTS.md blocks, the hub workflows and a preview of the announcement."
   platforms: macos linux
 ---
@@ -61,8 +61,8 @@ values the region holds, or those of an announcement step of the workflows.
 `--no-workflow` changes `AGENTS.md` only, and its block names the workflows
 as they are: the rows of the job `changelog`, and the changelog the region
 of `cd.hub.yml` links to, which the report names when `--catalog-repository`
-differs; a job of v1 keeps the block it has until a run with the workflows
-makes it the matrix; `--repo <dir>` runs on another checkout.
+differs; a job of pairs of steps keeps the block it has until a run with
+the workflows makes it the matrix; `--repo <dir>` runs on another checkout.
 
 The link region is written by the action's own command, `changelog-action
 connect`, run with `npx` at the tag of this skill's version; `--action <dir>`
@@ -176,7 +176,7 @@ case. It changes:
   the pin and the inputs of every later run) and makes the GitHub release
   from it: the job
   `hub` after the job that releases ([templates/hub.job.yml](templates/hub.job.yml)),
-  and the job `changelog` (region `# hub:announce:changelog v2`,
+  and the job `changelog` (region `# hub:announce:changelog v1`,
   [templates/announce.changelog.yml](templates/announce.changelog.yml)), which
   announces the release in every changelog of its list with a token of the
   GitHub App: the rows of `strategy.matrix.include`, `- { owner: <owner>,
@@ -192,7 +192,8 @@ case. It changes:
   the rows of the job `changelog` count: a step of the region that names a
   changelog of its own instead of the row, or another job of the region
   that announces, is left to a person. A region
-  of v1, a pair of steps per changelog, becomes v2 with the same changelogs. A
+  whose job is a pair of steps per changelog, as v0.3 wrote it, becomes the
+  matrix with the same changelogs. A
   workflow that takes a `tag` by hand on `workflow_dispatch` also announces
   that tag on a dispatch from `main`. The job that releases is the one job
   with a step of its own that makes the release (GoReleaser or a GitHub
@@ -204,8 +205,9 @@ case. It changes:
   job that calls `./.github/workflows/cd.hub.yml`, under any id, is the job
   `hub`: it is kept, none is added, and one that calls it otherwise than
   the template is named for a person. Any other mention of `cd.hub.yml` in
-  a workflow, comments aside, such as a call from a workflow the release
-  calls, leaves the job `hub` to a person. A job that
+  a workflow, comments and the rows of the job `changelog` aside (a
+  changelog repository may bear the name), such as a call from a workflow
+  the release calls, leaves the job `hub` to a person. A job that
   already announces with the action outside the region is the project's
   own: it is named, left as it is, and no second job is added; the block
   names that job and the changelogs it announces in. A boolean `dry-run` input of
@@ -236,7 +238,9 @@ case. It changes:
 The inputs `notes-url`, `project` and `note` are the same in the link, the
 job, the check and the `preview` command of the block: connect takes them
 from the link region. `--no-workflow` keeps the pin and the inputs of the
-region as it is. Show the user the
+region as it is: when `cd.hub.yml` holds the link region, a `--project`,
+`--notes-url` or `--note` that says otherwise is named in the report and
+not taken. Show the user the
 diff of every file it changed, and tell them what the script lists for
 people: the secrets `OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY` of
 the GitHub App installed on each changelog with Contents: write and Variables:
@@ -253,7 +257,7 @@ read, print or write the value of a secret or of `PUB_CHANGELOG`.
 connection; run it with the tag of the next release once its note is written:
 
 ```sh
-npx --yes github:octomation/changelog-action#v0.4.0 preview --tag vX.Y.Z --catalog-repository <owner/name> [--notes-url <https URL>] [--project <name>] [--note <path>]
+npx --yes github:octomation/changelog-action#v0.4.1 preview --tag vX.Y.Z --catalog-repository <owner/name> [--notes-url <https URL>] [--project <name>] [--note <path>]
 ```
 
 Without `--tag` it takes the newest stable note. It runs `command: check` of

@@ -236,7 +236,7 @@ test("a project's own announcement is named and left, and an edited job is repla
   // connect took notes-url from the announcement step
   assert.match(tree(root)['.github/workflows/cd.hub.yml'], /notes-url: https:\/\/tool\.example\.org/)
   const line = own.split('\n').findIndex((l) => l.includes(SHA))
-  assert.deepEqual(actionSteps(own.split('\n')).steps.map((s) => [s.line, s.job, s.command, s.catalog]), [[line, 'changelog', 'publish', 'octolab/changelog']])
+  assert.deepEqual(actionSteps(own.split('\n')).steps.map((s) => [s.line, s.job, s.command, s.catalogs]), [[line, 'changelog', 'publish', ['octolab/changelog']]])
   assert.deepEqual(actionSteps(own.replace('        with:\n', '        with:\n          command: check\n').split('\n')).steps.map((s) => s.command), ['check'])
 
   // a job of the skill edited by hand is replaced whole, and told
@@ -541,7 +541,7 @@ test('a block-style on: with a push of every ref is as unclear as flow style', (
 test('the command of a step is read as the action reads it: from with:, trimmed, empty or none being publish', () => {
   const step = (command) => ['jobs:', '  changelog:', '    runs-on: ubuntu-24.04', '    steps:', '      - name: Announce', '        uses: octomation/changelog-action@v1.0.0', '        with:', ...(command === undefined ? [] : [`          ${command}`]), '          catalog-repository: octolab/changelog # the line']
   const read = (command) => actionSteps(step(command))
-  assert.deepEqual(read(undefined).steps.map((s) => [s.line, s.command, s.catalog]), [[5, 'publish', 'octolab/changelog']], 'no command is publish')
+  assert.deepEqual(read(undefined).steps.map((s) => [s.line, s.command, s.catalogs]), [[5, 'publish', ['octolab/changelog']]], 'no command is publish')
   for (const c of ['command: publish # the default', 'command: "publish"', "command: 'publish '", "command: ''", 'command:']) assert.equal(read(c).steps[0]?.command, 'publish', c)
   for (const c of ['command: check # validate the note', "'command': check", '"command": check']) assert.equal(read(c).steps[0]?.command, 'check', c)
   for (const c of ['command: ${{ inputs.command }}', 'Command: check', 'command: "che\\x63k"', 'command: [ check ]']) assert.equal(read(c).other.length, 1, `${c}: neither check nor publish for certain`)
@@ -555,6 +555,65 @@ test('the command of a step is read as the action reads it: from with:, trimmed,
 const RELEASE_STEP = '      - run: gh release create "$TAG" --verify-tag\n'
 const releasing = (on, jobs = `jobs:\n  release:\n    runs-on: ubuntu-24.04\n    steps:\n${RELEASE_STEP}`) => `name: release\n${on}${jobs}`
 const announceStep = (uses, extra = '') => `  changelog:\n    needs: [ release ]\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: ${uses}\n${extra}        with:\n          catalog-repository: octolab/changelog\n`
+
+// a job that announces in every row of its matrix: rows, the lines under
+// include:; strategy, the lines of strategy: up to include:
+const MATRIX_JOB = (rows, strategy = '    strategy:\n      fail-fast: false\n      matrix:\n        include:\n') => `  changelog:\n    needs: [ release ]\n    runs-on: ubuntu-24.04\n${strategy}${rows}    steps:\n      - id: token\n        uses: actions/create-github-app-token@v3\n        with:\n          client-id: \${{ secrets.ID }}\n          private-key: \${{ secrets.KEY }}\n          owner: \${{ matrix.owner }}\n          repositories: \${{ matrix.repo }}\n      - uses: octomation/changelog-action@v0.3.1\n        with:\n          token: \${{ steps.token.outputs.token }}\n          catalog-repository: \${{ matrix.owner }}/\${{ matrix.repo }}\n`
+
+test('the changelogs of a matrix are read from its literal rows, or not at all', () => {
+  const read = (job) => actionSteps(releasing(TAGS, `jobs:\n${job}`).split('\n'))
+  const rows = (job) => read(job).steps.map((s) => s.catalogs)
+  assert.deepEqual(rows(MATRIX_JOB('          - { owner: octolab, repo: changelog }\n          - { owner: octopot, repo: kamil.samigullin.info }\n')), [['octolab/changelog', 'octopot/kamil.samigullin.info']])
+  // a block row, a quoted value, a comment, and a number in quotes
+  assert.deepEqual(rows(MATRIX_JOB("          - owner: octolab # the hub\n            repo: 'changelog'\n          - {owner: maker, repo: '2048'}\n")), [['octolab/changelog', 'maker/2048']])
+  // a string YAML reads as a string, and a quoted key
+  assert.deepEqual(rows(MATRIX_JOB('          - { owner: team, repo: 0bad }\n          - { owner: team, "repo": "2048" }\n')), [['team/0bad', 'team/2048']])
+  // a key a JavaScript object takes for its prototype: the workflow is not read
+  for (const job of [MATRIX_JOB('          - { owner: octolab, repo: changelog }\n', '    strategy:\n      matrix:\n        __proto__: [ a, b ]\n        include:\n'), MATRIX_JOB('          - { owner: octolab, repo: changelog, __proto__: extra }\n')]) {
+    const r = read(job)
+    assert.deepEqual(r.steps, [])
+    assert.match(r.other[0].why, /cannot be read for certain \(a key __proto__\)/)
+  }
+  const unread = {
+    'a dynamic matrix': MATRIX_JOB('', '    strategy:\n      matrix: ${{ fromJSON(vars.CHANGELOGS) }}\n'),
+    'include from an expression': MATRIX_JOB('', '    strategy:\n      matrix:\n        include: ${{ fromJSON(vars.CHANGELOGS) }}\n'),
+    'another axis': MATRIX_JOB('          - { owner: octolab, repo: changelog }\n', '    strategy:\n      matrix:\n        os: [ ubuntu-24.04 ]\n        include:\n'),
+    'exclude': MATRIX_JOB('          - { owner: octolab, repo: changelog }\n        exclude:\n          - { owner: octolab }\n'),
+    'a row with another key': MATRIX_JOB('          - { owner: octolab, repo: changelog, os: linux }\n'),
+    'a row without repo': MATRIX_JOB('          - { owner: octolab }\n'),
+    'a row that is a string': MATRIX_JOB('          - octolab/changelog\n'),
+    'a number unquoted': MATRIX_JOB('          - { owner: maker, repo: 2048 }\n'),
+    'a binary number unquoted': MATRIX_JOB('          - { owner: maker, repo: 0b101 }\n'),
+    'a boolean unquoted': MATRIX_JOB('          - { owner: maker, repo: true }\n'),
+    'a repository that is no owner/name': MATRIX_JOB("          - { owner: 'mak er', repo: site }\n"),
+    'a flow list of rows': MATRIX_JOB('', '    strategy:\n      matrix:\n        include: [ { owner: octolab, repo: changelog } ]\n'),
+    'no strategy': MATRIX_JOB('', ''),
+  }
+  for (const [name, job] of Object.entries(unread)) {
+    const r = read(job)
+    assert.deepEqual(r.steps, [], name)
+    assert.match(r.other[0]?.why ?? '', /catalog-repository is the row of a matrix the skill cannot read: /, name)
+  }
+  // the expression of the matrix in another form is no plain value either
+  assert.match(read(MATRIX_JOB('          - { owner: octolab, repo: changelog }\n').replace('${{ matrix.owner }}/${{ matrix.repo }}', '${{ matrix.owner }}/${{matrix.repo}}')).other[0].why, /is not a plain value/)
+})
+
+test("a project's own job with a matrix is named with its rows and left; one the skill cannot read is for a person", () => {
+  const own = releasing(TAGS) + MATRIX_JOB('          - { owner: octopot, repo: kamil.samigullin.info }\n          - { owner: octolab, repo: changelog }\n')
+  const root = project({ '.github/workflows/cd.yml': own })
+  const r = connect(root, CATALOG)
+  assert.equal(r.code, 0, r.err + r.out)
+  assert.ok(tree(root)['.github/workflows/cd.yml'].startsWith(own), 'the job is left as it is')
+  assert.match(r.out, /the job changelog announces the release with octomation\/changelog-action already/)
+  assert.match(tree(root)['AGENTS.md'], /`octopot\/kamil\.samigullin\.info`[^\n]*`octolab\/changelog`/)
+  const dynamic = releasing(TAGS) + MATRIX_JOB('', '    strategy:\n      matrix: ${{ fromJSON(vars.CHANGELOGS) }}\n')
+  const d = project({ '.github/workflows/cd.yml': dynamic })
+  const o = connect(d, CATALOG)
+  assert.equal(o.code, 3, o.err + o.out)
+  assert.doesNotMatch(tree(d)['.github/workflows/cd.yml'], /hub:announce:changelog/)
+  assert.match(o.out, /cd\.yml:\d+: a step of the action whose catalog-repository is the row of a matrix the skill cannot read: strategy\.matrix is not a mapping/)
+  assert.doesNotMatch(tree(d)['AGENTS.md'] ?? '', /hub:changelog/, 'no block names a job left to a person')
+})
 
 test('an inline push of tags is the release workflow; tags-ignore and an indentless - push may release', () => {
   const inline = project({ '.github/workflows/release.yml': releasing("on:\n  push: { tags: [ 'v*' ] }\n") })

@@ -95,7 +95,13 @@ that proof, and neither rests on recognising a release command:
   as `publish` in the release workflow is the project's own announcement:
   named, and left. Any other mention, a comment too, goes to a person, and
   so does a workflow it cannot read whole. The action's name is compared
-  case aside.
+  case aside. A step whose `catalog-repository` is exactly
+  `${{ matrix.owner }}/${{ matrix.repo }}` announces in every row of its
+  job's `strategy.matrix.include`: read only when the matrix holds nothing
+  but `include`, a block list whose every row is `{ owner, repo }`, a value
+  YAML would read as a number, a boolean or null quoted. Any other
+  expression, a dynamic matrix, another axis or another row goes to a
+  person.
 
 A workflow is read whole or not at all: a carriage return without a line
 feed, a control character, or anything the reader does not take, such as

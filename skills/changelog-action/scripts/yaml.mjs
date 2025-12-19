@@ -94,6 +94,8 @@ function keyOf(text, n) {
   if (!m) return null
   const key = m[1] ?? (m[2] !== undefined ? m[2].replaceAll("''", "'") : m[3])
   if (key === '<<') throw new Unsure(n, 'a merge key')
+  // a key that a JavaScript object takes for its prototype
+  if (key === '__proto__') throw new Unsure(n, 'a key __proto__')
   return { key, rest: (m[4] ?? '').trim() }
 }
 
@@ -143,6 +145,7 @@ function flow(text, n) {
         const k = value(true)
         ws()
         if (typeof k !== 'string' || text[i] !== ':') throw new Unsure(n, `a flow mapping YAML may read otherwise: ${text}`)
+        if (k === '__proto__') throw new Unsure(n, 'a key __proto__')
         i++
         if (Object.hasOwn(out, k)) throw new Unsure(n, `the key ${k} twice`)
         ws()

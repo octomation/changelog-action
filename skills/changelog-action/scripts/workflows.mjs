@@ -481,9 +481,54 @@ function mayPublish(job, permissions) {
 const SELF_USE = /(?:^|[\s:{,'"-])\.\/(?=['"]?\s*(?:$|[,}#]))|\buses\s*:\s*['"]?octomation\/changelog-action@/i
 const naming = (line, self) => (self ? SELF_USE.test(line) : line.toLowerCase().includes('changelog-action'))
 
+// MATRIX is the changelog of a step read from the row of its job's matrix,
+// as the job changelog of this skill writes it.
+export const MATRIX = '${{ matrix.owner }}/${{ matrix.repo }}'
+const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
+// a plain scalar YAML may read as no string: a number, a boolean or null
+const TYPED = /^(?:[-+]?(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9_]+)(?:[eE][-+]?[0-9]+)?|0x[0-9a-f_]+|0o[0-7_]+|0b[01_]+|[-+]?\.(?:inf|nan)|y|n|yes|no|true|false|on|off|null)$/i
+
+// matrixRows reads the changelogs of a job from its matrix: { catalogs },
+// one per row of a literal strategy.matrix.include, in order, each row a
+// mapping of exactly owner and repo, with no other key of the matrix; or
+// { why }, what it cannot read. A value YAML may read as no string counts
+// only when quoted.
+export function matrixRows(job, lines) {
+  const why = (w) => ({ why: w })
+  const strategy = job.strategy
+  if (!strategy || typeof strategy !== 'object' || Array.isArray(strategy)) return why('the job has no strategy: mapping')
+  const matrix = strategy.matrix
+  if (!matrix || typeof matrix !== 'object' || Array.isArray(matrix)) return why('strategy.matrix is not a mapping')
+  const keys = Object.keys(matrix)
+  if (keys.length !== 1 || keys[0] !== 'include') return why(`the matrix has ${keys.filter((k) => k !== 'include').join(', ') || 'no include'}, and only include is read`)
+  const rows = matrix.include
+  const list = Array.isArray(rows) ? where.get(rows) : null
+  if (!list) return why('include is not a block list of rows')
+  if (!rows.length) return why('include has no rows')
+  const catalogs = []
+  for (const [i, row] of rows.entries()) {
+    const n = list.items[i]
+    const text = lines.slice(n, (list.items[i + 1] ?? list.end + 1)).map(content).join('\n')
+    const at = `the row of line ${n + 1}`
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return why(`${at} is not a mapping`)
+    if (Object.keys(row).sort().join(',') !== 'owner,repo') return why(`${at} is not { owner, repo }`)
+    for (const k of ['owner', 'repo']) {
+      const v = row[k]
+      if (typeof v !== 'string') return why(`${at}: ${k} is not a string`)
+      if (TYPED.test(v) && !new RegExp(`(?:^|[\\s{,-])(?:${k}|'${k}'|"${k}")\\s*:\\s*(?:'${esc(v)}'|"${esc(v)}")`, 'm').test(text)) return why(`${at}: ${k} ${v} is no string unless quoted`)
+    }
+    const catalog = `${row.owner}/${row.repo}`
+    if (!REPO.test(catalog)) return why(`${at}: ${catalog} is not owner/name`)
+    catalogs.push(catalog)
+  }
+  return { catalogs }
+}
+
 // stepOf reads a step that names the action as the action does: { command,
-// catalog }, the command trimmed, empty or none being publish; or { why }.
-function stepOf(s, self) {
+// catalogs }, the command trimmed, empty or none being publish; or { why }.
+// catalogs: the changelog of catalog-repository, none when it is missing or
+// not owner/name, or every row of the job's matrix for MATRIX.
+function stepOf(s, self, job, lines) {
   if (typeof s.uses !== 'string') return { why: 'a step that names the action and uses none' }
   const uses = s.uses.trim()
   if (!uses.toLowerCase().startsWith(`${ACTION}@`) && !(self && uses === './')) return { why: `a step of ${uses} that names the action` }
@@ -496,12 +541,17 @@ function stepOf(s, self) {
   if (!['publish', 'check', 'link'].includes(command)) return { why: 'a step of the action whose command is not publish, check or link' }
   if (command !== 'publish') return { command }
   const c = typeof w['catalog-repository'] === 'string' ? w['catalog-repository'].trim() : w['catalog-repository']
+  if (c === MATRIX) {
+    const m = matrixRows(job, lines)
+    return m.why ? { why: `a step of the action whose catalog-repository is the row of a matrix the skill cannot read: ${m.why}` } : { command, catalogs: m.catalogs, matrix: true }
+  }
   if (c != null && (typeof c !== 'string' || c.includes('${{'))) return { why: 'a step of the action whose catalog-repository is not a plain value' }
-  return { command, catalog: /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(c ?? '') ? c : null }
+  return { command, catalogs: REPO.test(c ?? '') ? [c] : [] }
 }
 
 // actionSteps reads every line of a workflow that names the action: the
-// steps read for certain, { line, start, end, job, command, catalog }, and
+// steps read for certain, { line, start, end, job, command, catalogs,
+// matrix (catalogs are the rows of its job's matrix) }, and
 // the rest, { line, why }: a line outside a step, a step it cannot read, a
 // workflow it cannot read.
 export function actionSteps(lines, { self = false } = {}) {
@@ -517,7 +567,7 @@ export function actionSteps(lines, { self = false } = {}) {
   const all = jobs.flatMap((j) =>
     (Array.isArray(j.value.steps) ? j.value.steps : []).flatMap((s) => {
       const p = s && typeof s === 'object' && !Array.isArray(s) ? where.get(s) : null
-      return p ? [{ s, job: j.name, start: p.n, end: p.end }] : []
+      return p ? [{ s, job: j.name, value: j.value, start: p.n, end: p.end }] : []
     }),
   )
   const steps = []
@@ -531,9 +581,9 @@ export function actionSteps(lines, { self = false } = {}) {
     }
     if (seen.has(f)) continue
     seen.add(f)
-    const r = stepOf(f.s, self)
+    const r = stepOf(f.s, self, f.value, lines)
     if (r.why) other.push({ line: i, why: r.why })
-    else steps.push({ line: i, start: f.start, end: f.end, job: f.job, command: r.command, catalog: r.catalog })
+    else steps.push({ line: i, start: f.start, end: f.end, job: f.job, command: r.command, catalogs: r.catalogs ?? [], matrix: Boolean(r.matrix) })
   }
   return { steps, other }
 }
@@ -592,9 +642,9 @@ function announceState(all, file, self) {
   if (manual.length) return { manual }
   if (own.length) {
     const job = own[0].job
-    return { kind: 'own', job, line: own[0].line, catalogs: uniqueRepositories(own.filter((s) => s.job === job).map((s) => s.catalog).filter(Boolean)) }
+    return { kind: 'own', job, line: own[0].line, catalogs: uniqueRepositories(own.filter((s) => s.job === job).flatMap((s) => s.catalogs)) }
   }
-  return { kind: held ? 'region' : null, job: CHANNEL, catalogs: uniqueRepositories(publish.map((s) => s.catalog).filter(Boolean)) }
+  return { kind: held ? 'region' : null, job: CHANNEL, catalogs: uniqueRepositories(publish.flatMap((s) => s.catalogs)) }
 }
 
 // announceJob puts the region of the job changelog into the release

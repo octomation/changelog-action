@@ -200,15 +200,18 @@ export function connect({ path = '.', catalog, maker, noMaker = false, notesUrl,
   const run = runner({ root, action, version: v })
   const lines = []
   if (run.version !== v) lines.push(`${ACTION} at ${action ?? root} is v${run.version}, this skill is of v${v}: the steps pin v${run.version}`)
-  // the changelogs of the job: the one given, and the others of the job as
-  // it is, as the link region keeps the other inputs; --maker-repository
-  // names the second one, --no-maker-repository drops the others
+  // the changelogs of the job: the ones of the job as it is, in their
+  // order, wherever the one given stands among them, and the one given
+  // when it is missing, as the link region keeps the other inputs;
+  // --maker-repository names the second one, --no-maker-repository drops
+  // the others
   const held = announcement(root)
-  const extras = maker ? [maker] : noMaker ? [] : held?.kind === 'region' ? held.catalogs.slice(1).filter((c) => !same(c, catalog)) : []
-  const catalogs = uniqueRepositories([catalog, ...extras])
+  const rows = held?.kind === 'region' ? held.catalogs : []
+  const extras = maker ? [maker] : noMaker ? [] : rows.filter((c) => !same(c, catalog))
+  const catalogs = maker || noMaker ? uniqueRepositories([catalog, ...extras]) : uniqueRepositories([...rows, catalog])
   if (held?.kind === 'region' && !maker && !noMaker && extras.length) lines.push(`${held.file}: the job ${CHANNEL} announces in ${extras.join(' and ')} too, and keeps it; --no-maker-repository drops it`)
   if (held?.kind === 'region' && (maker || noMaker)) {
-    const gone = held.catalogs.slice(1).filter((c) => !catalogs.some((d) => same(c, d)))
+    const gone = held.catalogs.filter((c) => !catalogs.some((d) => same(c, d)))
     if (gone.length) lines.push(`${held.file}: the job ${CHANNEL} no longer announces in ${gone.join(' and ')}`)
   }
   // a job of the project's own is left as it is: the block names it and the
@@ -247,7 +250,7 @@ export function connect({ path = '.', catalog, maker, noMaker = false, notesUrl,
   const noteText = (inputs.note || DEFAULT_NOTE).replaceAll("'", "''")
   const templates = Object.fromEntries(Object.entries(readTemplates(join(HERE, '../templates'))).map(([f, t]) => [f, pinned(t, uses, v).replaceAll('<note>', () => noteText)]))
   // the text of cd.hub.yml is planned and checked with the rest
-  const p = workflow ? plan(root, { templates, catalogs, inputs: inputs.lines, hub, lint: linter() }) : null
+  const p = workflow ? plan(root, { templates, catalogs, catalog, inputs: inputs.lines, hub, lint: linter() }) : null
   if (p?.refusals.length) throw new Error(`refused, nothing is written:\n${p.refusals.map((m) => `- ${m}`).join('\n')}`)
   const hubChanged = Boolean(p?.writes.has(HUB))
   if (!p?.dropped.has(HUB)) lines.push(...linked)

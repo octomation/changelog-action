@@ -742,8 +742,9 @@ const CD = '.github/workflows/cd.yml'
 // the post-condition (wellFormed, then the two rules again on what would be
 // there), or is left as it is and named. announce is { job, catalogs } of
 // the job that announces after the plan, or null when that is left to a
-// person.
-export function plan(root, { templates, catalogs, inputs, hub = null, self = own(root), lint = null, seam = {} }) {
+// person. catalog: the changelog the other hubs link to, which the check of
+// CI names, the first of catalogs unless given.
+export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs, hub = null, self = own(root), lint = null, seam = {} }) {
   const writes = new Map()
   const report = []
   const refusals = []
@@ -890,7 +891,7 @@ export function plan(root, { templates, catalogs, inputs, hub = null, self = own
         }
         const filter = pathFilter(f.lines)
         if (filter) report.push(`${target.file} runs only when its paths filter matches (${filter}): the check of the note runs only then, not on every pull request`)
-        f.lines = region(f.lines, { file: target.file, pair: 'check', kind: 'check', channel: CHANNEL, text: withInputs(fill(templates['check.changelog.yml'], catalogs[0]), inputs) }, report)
+        f.lines = region(f.lines, { file: target.file, pair: 'check', kind: 'check', channel: CHANNEL, text: withInputs(fill(templates['check.changelog.yml'], catalog), inputs) }, report)
         write(target.file, join_(f))
       }
     } catch (err) {

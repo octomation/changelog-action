@@ -349,6 +349,22 @@ test('a run without --maker-repository keeps the second changelog; --no-maker-re
   assert.equal(connect(root, [...CATALOG, '--maker-repository', 'maker/site', '--no-maker-repository']).code, 2)
 })
 
+test('a rerun keeps every changelog of the job by its name, not its place, and the check names the linked one', () => {
+  const root = project({ '.github/workflows/cd.yml': PUBLISHER })
+  // maker/site first, the changelog the other hubs link to second
+  assert.equal(connect(root, ['--catalog-repository', 'maker/site', '--maker-repository', 'octolab/changelog']).code, 0)
+  const order = (text) => [...text.matchAll(/^ {10}catalog-repository: (\S+)$/gm)].map((m) => m[1])
+  const announced = (root) => order(tree(root)['.github/workflows/cd.yml'].split('# hub:announce:changelog')[1])
+  assert.deepEqual(announced(root), ['maker/site', 'octolab/changelog'])
+  const r = connect(root, CATALOG)
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(announced(root), ['maker/site', 'octolab/changelog'], 'the changelog before the linked one stays, in its place')
+  assert.deepEqual(order(tree(root)['.github/workflows/ci.hub.yml']), ['octolab/changelog'], 'the check of CI names the linked changelog')
+  // another linked changelog joins the list, and the one linked before stays
+  assert.equal(connect(root, ['--catalog-repository', 'other/log']).code, 0)
+  assert.deepEqual(announced(root), ['maker/site', 'octolab/changelog', 'other/log'])
+})
+
 test("a project's own job of another name is what the block names, with its changelogs", () => {
   const own = `${PUBLISHER}
   announce: # the project's own

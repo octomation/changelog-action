@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action and for the changelog repositories that follow its schema.
 
+<Link href="/changelog/v0.4.0/" className="release-entry">
+  <span className="release-label">v0.4.0 · LATEST</span>
+  <h2>One row per changelog.</h2>
+  <p>The release workflow lists the changelogs a release is announced in, one row each in the matrix of the job changelog that the skill writes, and connect keeps the list; the skill's flags --maker-repository and --no-maker-repository are gone.</p>
+  <p>Breaking, so a new minor: a script that passes --maker-repository or --no-maker-repository to connect.mjs drops it, and a second changelog is one more row of the job changelog. Workflows that call the action and changelog repositories change nothing.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.3.1/" className="release-entry">
-  <span className="release-label">v0.3.1 · LATEST</span>
+  <span className="release-label">v0.3.1 · STABLE</span>
   <h2>A skill connects the changelog.</h2>
   <p>The skill of the action connects a project to a changelog of Hugs in one run, changelog-action preview checks the next announcement and the name in ownership.yml from the working copy, and the action publishes its own skill to the skills hub.</p>
   <p>A patch: workflows that call the action and changelog repositories change nothing.</p>

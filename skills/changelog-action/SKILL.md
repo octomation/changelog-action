@@ -1,9 +1,8 @@
 ---
 name: changelog-action
 description: >-
-  Connects a project to a changelog showcase of Hugs, such as octolab/changelog,
-  and optionally to the changelog of the maker's own site, with
-  octomation/changelog-action: keeps the hub blocks of AGENTS.md (the common
+  Connects a project to one or more changelog showcases of Hugs, such as
+  octolab/changelog, with octomation/changelog-action: keeps the hub blocks of AGENTS.md (the common
   block hub:presentation word for word and the block hub:changelog), writes the
   changelog link into .github/workflows/cd.hub.yml with the action's own
   connect, adds the job that announces the release and the job hub to the
@@ -43,15 +42,18 @@ Run from the root of the project's repository:
 
 ```sh
 node <this skill>/scripts/connect.mjs --catalog-repository <owner/name> --dry-run   # what would change
-node <this skill>/scripts/connect.mjs --catalog-repository <owner/name> [--maker-repository <owner/name> | --no-maker-repository] [--notes-url <https URL>]
+node <this skill>/scripts/connect.mjs --catalog-repository <owner/name> [--notes-url <https URL>]
 ```
 
-`--catalog-repository` is required: the changelog the release is announced in
-and linked from the other hubs. The skill knows none of its own: ask the user
-which one. `--maker-repository` names a second changelog, such as the one of
-the maker's own site: the job `changelog` announces there too, the link stays
-the first one's. A run without it keeps the changelogs the job announces in
-now; `--no-maker-repository` drops all but the first. Inputs, only when needed: `--notes-url` (the page of the note
+`--catalog-repository` is required: the changelog the other hubs link to,
+which the check of CI and `preview` name too. The skill knows none of its
+own: ask the user which one. The job `changelog` announces in every row of
+its list, `strategy.matrix.include` in the release workflow, one
+`- { owner: <owner>, repo: <name> }` per changelog: to announce in one more,
+such as the changelog of the maker's own site, add its row; to stop, delete
+it. Connect keeps the list as it is and makes sure it holds the changelog of
+`--catalog-repository`: a run with another one adds its row and keeps the
+row of the one before until a person deletes it. Inputs, only when needed: `--notes-url` (the page of the note
 on the project's site, `{tag}` for the tag), `--project` (the name in the
 changelog when it is not the repository name), `--note` (the note when it is
 not `docs/content/changelog/{tag}.md`). A second run without them keeps the
@@ -206,8 +208,7 @@ case. It changes:
   calls, leaves the job `hub` to a person. A job that
   already announces with the action outside the region is the project's
   own: it is named, left as it is, and no second job is added; the block
-  names that job and the changelogs it announces in, and
-  `--maker-repository` is not applied there. A boolean `dry-run` input of
+  names that job and the changelogs it announces in. A boolean `dry-run` input of
   `workflow_dispatch` is passed to every announcement; a `dry-run` of
   another type leaves the job to a person. Job ids are compared case
   aside, as GitHub compares them.

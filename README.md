@@ -15,7 +15,7 @@ curl -sSfL https://github.com/octomation/changelog-action/archive/refs/tags/v0.3
   | tar -xz -C ~/.claude/skills --strip-components=2 changelog-action-0.3.1/skills/changelog-action
 ```
 
-then ask the agent to connect the project, or run `node ~/.claude/skills/changelog-action/scripts/connect.mjs --catalog-repository <owner/name>` in the repository: the changelog is required, the skill knows none of its own; `--maker-repository <owner/name>` announces in a second one, such as the changelog of the maker's own site. The action has no command that revokes a project, so the skill has none either.
+then ask the agent to connect the project, or run `node ~/.claude/skills/changelog-action/scripts/connect.mjs --catalog-repository <owner/name>` in the repository: the changelog is required, the skill knows none of its own, and it is the one the other hubs link to. The job `changelog` announces in every row of its matrix, one `- { owner: <owner>, repo: <name> }` per changelog: to announce in another one too, such as the changelog of the maker's own site, add its row to the release workflow; to stop, delete it. Connect keeps the rows and adds the one of `--catalog-repository` when it is missing. The action has no command that revokes a project, so the skill has none either.
 
 ## 🚀 Announce from a project
 

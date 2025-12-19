@@ -136,7 +136,7 @@ test('connect writes the layout of the hubs into an empty project, and a second 
   assert.deepEqual(Object.keys(tree(root)), ['AGENTS.md'], 'a dry run writes nothing')
   assert.equal(tree(root)['AGENTS.md'], '# Tool\n\n## Releasing\n\n1. Tag it.\n')
 
-  const r = connect(root, [...CATALOG, '--maker-repository', 'maker/site', '--notes-url', NOTES])
+  const r = connect(root, [...CATALOG, '--notes-url', NOTES])
   assert.equal(r.code, 0, r.err)
   const files = tree(root)
   assert.deepEqual(Object.keys(files).sort(), ['.github/workflows/cd.hub.yml', '.github/workflows/cd.yml', '.github/workflows/ci.hub.yml', 'AGENTS.md'])
@@ -147,7 +147,7 @@ test('connect writes the layout of the hubs into an empty project, and a second 
   assert.match(cd, /^ {2}release:$/m)
   assert.match(cd, /^ {2}hub:\n {4}needs: \[ release \]$/m)
   assert.match(cd, /^ {2}# hub:announce:changelog v2$[\s\S]*^ {2}changelog:\n {4}name: Changelog \(\$\{\{ matrix\.owner \}\}\/\$\{\{ matrix\.repo \}\}\)\n {4}needs: \[ release \]$[\s\S]*^ {2}# \/hub:announce:changelog\n$/m)
-  assert.match(cd, /^ {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}include:\n {10}- \{ owner: octolab, repo: changelog \}\n {10}- \{ owner: maker, repo: site \}\n {4}steps:\n/m)
+  assert.match(cd, /^ {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}include:\n {10}- \{ owner: octolab, repo: changelog \}\n {4}steps:\n/m)
   assert.match(cd, /catalog-repository: \$\{\{ matrix\.owner \}\}\/\$\{\{ matrix\.repo \}\}\n {10}source-tag: \$\{\{ github\.ref_name \}\}\n {10}notes-url: https:\/\/tool\.example\.org\/changelog\/\{tag\}\/\n/)
   assert.equal((cd.match(/uses: octomation\/changelog-action@/g) || []).length, 2, 'the check of the note and one announcement')
   assert.match(cd, /owner: \$\{\{ matrix\.owner \}\}\n {10}repositories: \$\{\{ matrix\.repo \}\}\n[\s\S]*token: \$\{\{ steps\.token\.outputs\.token \}\}\n {10}catalog-repository: \$\{\{ matrix\.owner \}\}\/\$\{\{ matrix\.repo \}\}\n/)
@@ -159,14 +159,14 @@ test('connect writes the layout of the hubs into an empty project, and a second 
     for (const l of text.split('\n').filter((l) => /uses: octomation\/changelog-action/.test(l))) assert.match(l, new RegExp(`@v${V.replaceAll('.', '\\.')} # pin: sha after release$`))
   }
   assert.match(r.out, /pinned by its tag, marked # pin: sha after release/)
-  assert.match(r.out, /admission of this repository, by its id, in PUB_CHANGELOG of the octolab and maker organizations, \{"<repository id>": "owner\/repo"\}/)
+  assert.match(r.out, /admission of this repository, by its id, in PUB_CHANGELOG of the octolab organization, \{"<repository id>": "owner\/repo"\}/)
   assert.match(r.out, /the name of the project in ownership\.yml of each changelog/)
   assert.match(r.out, /preview --tag vX\.Y\.Z --catalog-repository octolab\/changelog --notes-url 'https:\/\/tool\.example\.org\/changelog\/\{tag\}\/'/)
   const agents = files['AGENTS.md']
-  assert.match(agents, /## Releasing\n\n<!-- hub:presentation v1 -->\n[\s\S]*<!-- \/hub:presentation -->\n\n<!-- hub:changelog v2 -->\n[\s\S]*in the changelogs `octolab\/changelog` and `maker\/site` with[\s\S]*in `octolab\/changelog`, the changelog they link to[\s\S]*every row of its list[\s\S]*makes sure it holds `octolab\/changelog`[\s\S]*<!-- \/hub:changelog -->\n\n1\. Tag it\.\n$/)
+  assert.match(agents, /## Releasing\n\n<!-- hub:presentation v1 -->\n[\s\S]*<!-- \/hub:presentation -->\n\n<!-- hub:changelog v2 -->\n[\s\S]*in the changelog `octolab\/changelog` with[\s\S]*in `octolab\/changelog`, the changelog they link to[\s\S]*every row of its list[\s\S]*makes sure it holds `octolab\/changelog`[\s\S]*<!-- \/hub:changelog -->\n\n1\. Tag it\.\n$/)
 
   // a second run, without the inputs: the region keeps them
-  const again = connect(root, [...CATALOG, '--maker-repository', 'maker/site'])
+  const again = connect(root, CATALOG)
   assert.equal(again.code, 0, again.err)
   assert.deepEqual(tree(root), files)
   assert.match(again.out, /AGENTS\.md: up to date/)
@@ -287,8 +287,14 @@ test('a refusal writes nothing at all', () => {
   assert.deepEqual(Object.keys(tree(hub)), ['.github/workflows/cd.hub.yml'])
 
   assert.equal(connect(project(), []).code, 2, 'no --catalog-repository')
-  assert.equal(connect(project(), [...CATALOG, '--maker-repository', 'octolab/changelog']).code, 2)
-  assert.equal(connect(project(), [...CATALOG, '--maker-repository', 'OctoLab/Changelog']).code, 2, 'the same repository, case aside')
+  // the flags of a second changelog are gone: the rows of the job hold the changelogs
+  for (const gone of [['--maker-repository', 'maker/site'], ['--no-maker-repository']]) {
+    const root = project({ '.github/workflows/cd.yml': PUBLISHER })
+    const g = connect(root, [...CATALOG, ...gone])
+    assert.equal(g.code, 2, gone[0])
+    assert.match(g.err, new RegExp(`^unexpected ${gone[0]}\\nusage: node connect\\.mjs --catalog-repository OWNER/NAME \\[--notes-url URL\\]`))
+    assert.deepEqual(Object.keys(tree(root)), ['.github/workflows/cd.yml'], 'nothing is written')
+  }
   // an unclosed marker is named with its line
   const open = project({ '.github/workflows/cd.yml': `${PUBLISHER}  # hub:announce:changelog v1\n` })
   const o = connect(open, CATALOG)
@@ -333,40 +339,6 @@ test('the check of CI finds the newest stable note with bash', () => {
   const none = run('notes/{tag}.md')
   assert.equal(none.tag, 'tag=\n')
   assert.match(none.out, /::notice title=Changelog::no release note notes\/\{tag\}\.md/)
-})
-
-test('a run without --maker-repository keeps the second changelog; --no-maker-repository drops it', () => {
-  const root = project({ '.github/workflows/cd.yml': PUBLISHER })
-  assert.equal(connect(root, [...CATALOG, '--maker-repository', 'maker/site']).code, 0)
-  const files = tree(root)
-  assert.deepEqual(rows(files['.github/workflows/cd.yml']), ['octolab/changelog', 'maker/site'])
-  const again = connect(root, CATALOG)
-  assert.equal(again.code, 0, again.err)
-  assert.deepEqual(tree(root), files, 'running again changes nothing')
-  assert.match(again.out, /announces in maker\/site too, and keeps it; --no-maker-repository drops it/)
-  const drop = connect(root, [...CATALOG, '--no-maker-repository'])
-  assert.equal(drop.code, 0, drop.err)
-  assert.match(drop.out, /no longer announces in maker\/site/)
-  const cd = tree(root)['.github/workflows/cd.yml']
-  assert.deepEqual(rows(cd), ['octolab/changelog'])
-  assert.doesNotMatch(tree(root)['AGENTS.md'], /maker\/site/)
-  assert.equal(connect(root, [...CATALOG, '--maker-repository', 'maker/site', '--no-maker-repository']).code, 2)
-})
-
-test('a rerun keeps every changelog of the job by its name, not its place, and the check names the linked one', () => {
-  const root = project({ '.github/workflows/cd.yml': PUBLISHER })
-  // maker/site first, the changelog the other hubs link to second
-  assert.equal(connect(root, ['--catalog-repository', 'maker/site', '--maker-repository', 'octolab/changelog']).code, 0)
-  const order = (text) => [...text.matchAll(/^ {10}catalog-repository: (\S+)$/gm)].map((m) => m[1])
-  const announced = (root) => rows(tree(root)['.github/workflows/cd.yml'])
-  assert.deepEqual(announced(root), ['maker/site', 'octolab/changelog'])
-  const r = connect(root, CATALOG)
-  assert.equal(r.code, 0, r.err)
-  assert.deepEqual(announced(root), ['maker/site', 'octolab/changelog'], 'the changelog before the linked one stays, in its place')
-  assert.deepEqual(order(tree(root)['.github/workflows/ci.hub.yml']), ['octolab/changelog'], 'the check of CI names the linked changelog')
-  // another linked changelog joins the list, and the one linked before stays
-  assert.equal(connect(root, ['--catalog-repository', 'other/log']).code, 0)
-  assert.deepEqual(announced(root), ['maker/site', 'octolab/changelog', 'other/log'])
 })
 
 // the job changelog as the skill of v0.3.1 wrote it, a pair of steps per
@@ -695,13 +667,15 @@ test("a project's own job of another name is what the block names, with its chan
           catalog-repository: maker/site
 `
   const root = project({ '.github/workflows/cd.yml': own })
-  const r = connect(root, [...CATALOG, '--maker-repository', 'other/site'])
+  const r = connect(root, CATALOG)
   assert.equal(r.code, 0, r.err)
-  assert.match(r.out, /the job announce is the project's own and announces in maker\/site: the skill does not change it, so --maker-repository is not applied there/)
+  assert.match(r.out, /the job announce is the project's own and announces in maker\/site: the skill does not change it; the block names that job and those changelogs/)
   const agents = tree(root)['AGENTS.md']
   assert.match(agents, /announces itself in the changelog `maker\/site` with/)
   assert.match(agents, /the job `announce` of the release workflow/)
-  assert.doesNotMatch(agents, /other\/site|octolab\/changelog` and/)
+  assert.doesNotMatch(agents, /changelog `octolab\/changelog`|changelogs `/)
+  assert.match(agents, /The job `announce` is the project's own/)
+  assert.match(agents, /in `octolab\/changelog`, the changelog they link to/)
   assert.ok(jobsOf(own.split('\n')).some((j) => j.name === 'announce'), 'a job key may carry a comment')
 })
 
@@ -994,7 +968,7 @@ test('a quoted uses is the project\'s own announcement; a comment inside a step 
 test('a boolean dry-run of the dispatch reaches every announcement; another type is for a person', () => {
   const dispatch = (type) => `name: cd\non:\n  push:\n    tags: [ 'v*' ]\n  workflow_dispatch:\n    inputs:\n      tag:\n        type: string\n        required: true\n      dry-run:\n        type: ${type}\n        default: false\njobs:\n  release:\n    runs-on: ubuntu-24.04\n    steps:\n${RELEASE_STEP}`
   const root = project({ '.github/workflows/cd.yml': dispatch('boolean') })
-  assert.equal(connect(root, [...CATALOG, '--maker-repository', 'maker/site']).code, 0)
+  assert.equal(connect(root, CATALOG).code, 0)
   const cd = tree(root)['.github/workflows/cd.yml']
   const steps = cd.split('\n').filter((l) => /dry-run: \$\{\{ inputs\.dry-run \|\| false \}\}$/.test(l))
   assert.equal(steps.length, 1, 'one announcement, in every row of the matrix')
@@ -1428,7 +1402,9 @@ test('a reconnect that would drop the id a step of the project reads is left to 
 
 test('repositories are one case aside, and the action is known by its name in its own repository too', () => {
   const root = project({ '.github/workflows/cd.yml': PUBLISHER })
-  assert.equal(connect(root, [...CATALOG, '--maker-repository', 'team/site']).code, 0)
+  assert.equal(connect(root, CATALOG).code, 0)
+  const file = join(root, '.github/workflows/cd.yml')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('          - { owner: octolab, repo: changelog }\n', '          - { owner: octolab, repo: changelog }\n          - { owner: team, repo: site }\n'))
   const r = connect(root, ['--catalog-repository', 'Team/site'])
   assert.equal(r.code, 0, r.out)
   const cd = tree(root)['.github/workflows/cd.yml']

@@ -22,8 +22,8 @@ import { RefusedError, UsageError } from './errors.mjs'
 import { client, encodePath } from './github.mjs'
 import { checkPicture, readNote } from './note.mjs'
 import { FILE as OWNERSHIP_FILE, parse as parseOwnership, readShowcaseFile, standing } from './ownership.mjs'
-import { cardFrom, KINDS, REPOSITORY } from './publish.mjs'
-import { canonical, kindOf, NAME, plainURL, recordPath, releaseRecord, STABLE, toSecond } from './record.mjs'
+import { cardFrom, KINDS, kindFrom, REPOSITORY } from './publish.mjs'
+import { canonical, NAME, plainURL, recordPath, releaseRecord, STABLE, toSecond } from './record.mjs'
 import { VERSION_DEFINITION, vet } from './schema.mjs'
 
 const refuse = (message) => {
@@ -89,7 +89,7 @@ export async function prepare(opts, deps = {}) {
     project,
     emoji,
     about,
-    kind: opts.kind || kindOf(caller.split('/')[1]),
+    kind: kindFrom(repo, caller, opts.kind, warn),
     url,
     repository: repo.full_name || caller,
     repositoryId: repo.id,

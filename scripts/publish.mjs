@@ -16,7 +16,7 @@ import { neighborsOf } from './neighbors.mjs'
 import { FILE as OWNERSHIP, heldBy, MISSING, parse as parseOwnership, serialize } from './ownership.mjs'
 import { cardOf, checkPicture, readNote } from './note.mjs'
 import {
-  canonical, kindOf, matchesKey, NAME, picturePath, plainURL, PRERELEASE, RECORD_EXT, recordPath, releaseRecord, ROOT, STABLE, toSecond, TYPE,
+  canonical, kindOf, matchesKey, NAME, picturePath, plainURL, PRERELEASE, RECORD_EXT, recordPath, releaseRecord, repositoryKind, ROOT, STABLE, toSecond, TYPE,
 } from './record.mjs'
 import { CONTRACT, VERSION_DEFINITION, vet } from './schema.mjs'
 
@@ -212,6 +212,30 @@ export function cardFrom(repo, caller, warn) {
   return { emoji: card.emoji, about: card.about, url: plainURL(homepage) ? homepage : null }
 }
 
+// WHY_KIND says what a form error of the kind asks of the repository.
+const WHY_KIND = {
+  'multiple-values': (d) => `the topics declare more than one kind (${d}): keep one topic kind--<kind>`,
+  'empty-value': () => 'the topic kind-- names no kind',
+  'invalid-value': (d) => `the topic kind--${d} is not lowercase words joined by single hyphens`,
+  'template-without-flag': () => 'the topic kind--template needs the Template flag of the repository, which alone says it',
+  'kind-against-template-flag': (d) => `the repository is a template, and the topic kind--${d} says otherwise: a template needs no kind topic`,
+}
+
+// kindFrom is the kind of the project: the input kind when given, else the
+// repository (the Template flag, the topic kind--<kind>), else the guess
+// from the name (*-action), else null. A repository that declares its kind
+// with an error goes without one, and the run warns; the name is not
+// guessed over it.
+export function kindFrom(repo, caller, input, warn) {
+  if (input) return input
+  const { kind, problem } = repositoryKind(repo.topics, Boolean(repo.is_template))
+  if (problem?.class === 'form-error') {
+    warn(`${caller}: project.kind: form error ${problem.code}${problem.detail === undefined ? '' : ` (${problem.detail})`}: ${WHY_KIND[problem.code](problem.detail)}; the announcement goes without a kind`)
+    return null
+  }
+  return kind ?? kindOf(caller.split('/')[1])
+}
+
 // build reads everything a record needs from the project at its tag and
 // returns { record, bytes, thumb } or { skip }.
 export async function build(opts, deps = {}) {
@@ -255,7 +279,7 @@ export async function build(opts, deps = {}) {
     project: opts.project,
     emoji,
     about,
-    kind: opts.kind || kindOf(caller.split('/')[1]),
+    kind: kindFrom(repo, caller, opts.kind, warn),
     url,
     repository: repo.full_name || caller,
     repositoryId: repo.id,

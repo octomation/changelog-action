@@ -234,6 +234,7 @@ These don't fail the job.
 | `acme/tool: the emoji ℹ️ of the description is not one the schema takes; the card goes without one` | warning | Use another emoji in the repository description. |
 | `acme/tool: the description on GitHub does not start with an emoji; the card goes without one` | warning | Write the description as `<emoji> <what it is>`. |
 | `acme/tool: the description on GitHub holds a control character; the card goes without it` | warning | Rewrite the description in plain text. |
+| `acme/tool: project.kind: form error multiple-values (cli, service): the topics declare more than one kind (cli, service): keep one topic kind--<kind>; the announcement goes without a kind` | warning | Keep one topic `kind--<kind>`. The other forms: `empty-value`, `invalid-value` (lowercase words joined by single hyphens), `template-without-flag` (set the Template flag, or drop the topic), `kind-against-template-flag` (a template repository needs no kind topic). |
 | `acme/tool: the website "<url>" is not a plain https URL with a host; the card goes without one` | warning | Set the website of the repository to such a URL; the name then leads to the website again. |
 | `history/tool/<day>-v1.2.3.json differs from this run's announcement; it stays as it is` | warning | Someone edited the announcement by hand; nothing was written. |
 | `acme/changelog already announces tool v1.2.3` | notice | The announcement is there; nothing was written, unless the name had no line, below. |

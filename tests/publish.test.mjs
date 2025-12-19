@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { ensureCue } from '../scripts/cue.mjs'
 import { RefusedError } from '../scripts/errors.mjs'
 import { MERGE, registration } from '../scripts/gate.mjs'
-import { publish } from '../scripts/publish.mjs'
+import { kindFrom, publish } from '../scripts/publish.mjs'
 import { SCHEMA, vet } from '../scripts/schema.mjs'
 import { CALLER, CALLER_ID, CATALOG, clients, forbidden, GATE, png, SHA, TAG, world } from './fake.mjs'
 
@@ -356,6 +356,28 @@ test('a description without an emoji goes without one, and the kind defaults by 
   assert.match(warnings[0], /does not start with an emoji/)
 })
 
+test('the kind comes from the input, else the repository, else the name', async () => {
+  const kindOf = async (repo, kind = '') => {
+    const w = world({ repo: { id: CALLER_ID, full_name: CALLER, description: '📅 AI-native reminders in an Obsidian vault.', homepage: '', ...repo } })
+    const { result, warnings } = run(w, { kind })
+    await result
+    const record = JSON.parse(Buffer.from(w.commits[0].fileChanges.additions[0].contents, 'base64').toString('utf8'))
+    assert.deepEqual(vet(cue, JSON.stringify(record), '#ChangelogVersion'), [])
+    return { kind: record.project.kind, warnings: warnings.filter((m) => /project\.kind/.test(m)) }
+  }
+  assert.deepEqual(await kindOf({ topics: ['obsidian'], is_template: true }), { kind: 'template', warnings: [] }, 'the Template flag')
+  assert.deepEqual(await kindOf({ topics: ['obsidian', 'kind--service'] }), { kind: 'service', warnings: [] }, 'one topic')
+  assert.deepEqual(await kindOf({ topics: ['kind--tool'] }), { kind: 'tool', warnings: [] }, 'a kind outside the dictionary is carried as it is')
+  assert.deepEqual(await kindOf({ topics: ['kind--service'] }, 'cli'), { kind: 'cli', warnings: [] }, 'the input wins')
+  assert.deepEqual(await kindOf({}), { kind: null, warnings: [] }, 'nothing declared, and no -action name')
+  for (const [repo, warning] of [
+    [{ topics: ['kind--cli', 'kind--service'] }, 'tact-app/reminders: project.kind: form error multiple-values (cli, service): the topics declare more than one kind (cli, service): keep one topic kind--<kind>; the announcement goes without a kind'],
+    [{ topics: ['kind--Cli'] }, 'tact-app/reminders: project.kind: form error invalid-value (Cli): the topic kind--Cli is not lowercase words joined by single hyphens; the announcement goes without a kind'],
+    [{ topics: ['kind--template'] }, 'tact-app/reminders: project.kind: form error template-without-flag (template): the topic kind--template needs the Template flag of the repository, which alone says it; the announcement goes without a kind'],
+    [{ topics: ['kind--service'], is_template: true }, 'tact-app/reminders: project.kind: form error kind-against-template-flag (service): the repository is a template, and the topic kind--service says otherwise: a template needs no kind topic; the announcement goes without a kind'],
+  ]) assert.deepEqual(await kindOf(repo), { kind: null, warnings: [warning] }, repo.topics.join(' '))
+})
+
 test('a note without the release heading is refused', async () => {
   const w = world()
   w.files['docs/content/changelog/v0.1.1.md'] = Buffer.from('# v0.1.0 — Wrong tag.\n')
@@ -654,4 +676,16 @@ test('two links of one type and showcase, a link of no known form, or broken lin
     await assert.rejects(run(w, { links }).result, (err) => err.constructor.name === 'UsageError' && expected.test(err.message))
     assert.equal(w.commits.length, 0)
   }
+})
+
+test('the name guesses the kind only when the repository declares none', () => {
+  const warnings = []
+  const warn = (m) => warnings.push(m)
+  assert.equal(kindFrom({ topics: [] }, 'octomation/vanity-action', '', warn), 'action')
+  assert.equal(kindFrom({ topics: ['kind--library'] }, 'octomation/vanity-action', '', warn), 'library')
+  assert.equal(kindFrom({ topics: ['kind--library'] }, 'octomation/vanity-action', 'cli', warn), 'cli')
+  assert.equal(kindFrom({}, 'octomation/vanity-action', '', warn), 'action', 'a repository object without topics declares nothing')
+  assert.deepEqual(warnings, [])
+  assert.equal(kindFrom({ topics: ['kind--a', 'kind--b'] }, 'octomation/vanity-action', '', warn), null, 'an error is not guessed over')
+  assert.equal(warnings.length, 1)
 })

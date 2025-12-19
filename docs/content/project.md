@@ -51,7 +51,11 @@ The card is read at every release, so the announcement keeps the card as it was 
 
 ## The kind
 
-`project.kind` is the `kind` input: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. Without it, a repository named `*-action` is an `action`, and any other has no kind.
+`project.kind` comes from the repository, as every hub of Hugs reads it: the Template flag gives `template`; else the one topic `kind--<kind>`, such as `kind--cli`, gives its value, which may lie outside the kinds in use and is carried as it is. A repository that declares neither and is named `*-action` is an `action`; any other has no kind.
+
+The `kind` input, when given, wins over the repository: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`.
+
+A kind declared with an error goes as none, and the run warns: two topics `kind--…`, an empty or malformed value (`kind--Cli`), `kind--template` without the Template flag, or another kind topic on a template repository. The name is not guessed over it. The flag and the topics are read from GitHub as they are when the release is announced, like the card, not at the tag. `check` and `preview` read the repository the same way.
 
 ## A signed release
 

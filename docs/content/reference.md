@@ -25,7 +25,7 @@ description: The reference of changelog-action — every input and output of act
 | `source-tag` | `github.ref_name` | The release tag when `tag` is empty. |
 | `note` | `docs/content/changelog/{tag}.md` | The release note at the tag, in the workspace for `check`; `{tag}` stands for the tag. |
 | `thumb` | `docs/public/thumb.png` | The picture of the project at the tag, PNG of 2400x1260 or 1200x630, at most 2 MiB; empty for none. `publish` goes without a picture that fails, `check` fails. |
-| `kind` | `action` for a repository named `*-action`, else none | The kind of the project: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. |
+| `kind` | the repository: the Template flag or the topic `kind--<kind>`; else `action` for a repository named `*-action`, else none | The kind of the project: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. |
 | `notes-url` | none | Where the project's own site shows the release note, a plain https URL with a host; `{tag}` stands for the tag. Without it `links.notes` of the announcement and `notes` of the link are `null`. |
 | `links` | none | `publish`: the links of the other channels of the release, the JSON array the jobs `link` of `cd.hub.yml` collect, each a link of the contract; kept as `neighbors`, less a link of any type to the changelog repository itself. Empty for none. |
 | `link-file` | none | `link`: where it writes the link, relative to the workspace, `.hub-links/changelog.json` in `cd.hub.yml`; no link, no file. |

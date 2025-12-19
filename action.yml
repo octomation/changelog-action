@@ -73,7 +73,10 @@ inputs:
   kind:
     description: >-
       The kind of the project: cli, app, action, service, library, research, catalog,
-      template or site. action for a repository named *-action, else none.
+      template or site. Without it, the repository says it, as every hub of Hugs
+      reads it: the Template flag gives template, else the one topic kind--<kind>;
+      a repository that declares neither and is named *-action is an action,
+      any other has none.
     required: false
   notes-url:
     description: >-

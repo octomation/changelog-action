@@ -80,6 +80,26 @@ test('check gives the title and the body file without a token or a release', asy
   }
 })
 
+test('check takes the kind from the repository as the release would, and warns where the release would', async () => {
+  const repo = { id: CALLER_ID, full_name: CALLER, description: '📅 AI-native reminders in an Obsidian vault.', homepage: 'https://reminders.octolab.org/', private: false, visibility: 'public' }
+  for (const [topics, isTemplate, kind, warning] of [
+    [['kind--cli'], false, 'cli', null],
+    [[], true, 'template', null],
+    [['kind--service'], true, null, /tact-app\/reminders: project\.kind: form error kind-against-template-flag \(service\)/],
+  ]) {
+    const r = await run({}, { repo: { ...repo, topics, is_template: isTemplate } })
+    try {
+      assert.equal(r.code, 0, r.logs.join('\n'))
+      const logs = r.logs.join('\n')
+      assert.match(logs, new RegExp(`"url": "https://reminders\\.octolab\\.org/",\n {4}"kind": ${kind === null ? 'null' : `"${kind}"`}\n {2}\\}`))
+      if (warning) assert.match(logs, warning)
+      else assert.doesNotMatch(logs, /project\.kind/)
+    } finally {
+      r.cleanup()
+    }
+  }
+})
+
 test('check refuses what the release would be refused for, or announce without', async () => {
   const cases = [
     [{}, { files: { 'docs/content/changelog/v0.1.1.md': NOTE } }, /docs\/public\/thumb.png: no picture/],

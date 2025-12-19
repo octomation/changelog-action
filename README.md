@@ -79,7 +79,7 @@ To announce a tag later, for example one released before the job existed, dispat
 | `source-tag` | `github.ref_name` | The release tag when `tag` is empty. |
 | `note` | `docs/content/changelog/{tag}.md` | The release note at the tag. |
 | `thumb` | `docs/public/thumb.png` | The picture at the tag; empty for none. |
-| `kind` | `action` for `*-action`, else none | `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. |
+| `kind` | the repository: the Template flag or the topic `kind--<kind>`; else `action` for `*-action`, else none | `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`. |
 | `notes-url` | none | Where the project's own site shows the release note, a plain https URL with a host; `{tag}` stands for the tag. Without it `links.notes` and the link's `notes` are `null`. |
 | `links` | none | The links of the other channels of the release, a JSON array; `publish` keeps them as `neighbors`. |
 | `link-file` | none | Where `link` writes the link, relative to the workspace; no link, no file. |

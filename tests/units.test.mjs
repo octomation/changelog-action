@@ -9,7 +9,7 @@ import { main } from '../scripts/action.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
 import { decide, MERGE, registration, registryOf, sharing } from '../scripts/gate.mjs'
 import { cardOf, checkPicture, frontMatter, heading, readNote, sloganOf } from '../scripts/note.mjs'
-import { canonical, matchesKey, releaseRecord, toSecond } from '../scripts/record.mjs'
+import { canonical, matchesKey, releaseRecord, repositoryKind, toSecond } from '../scripts/record.mjs'
 import { vet } from '../scripts/schema.mjs'
 import { png } from './fake.mjs'
 
@@ -364,5 +364,18 @@ test('the cards the writers have on GitHub today give records that pass', async 
       writtenBy: 'octomation/changelog-action@v0.1.2',
     })
     assert.deepEqual(vet(cue, canonical(record), '#ChangelogVersion'), [], repo.full_name)
+  }
+})
+
+// the cases of the shared specification of the hubs: the kind, and the pair
+// field + class of its diagnostic, which is what the specification compares
+test('the kind of a repository follows the shared cases of the topics', () => {
+  const spec = JSON.parse(readFileSync(new URL('./fixtures/spec/topics.json', import.meta.url), 'utf8'))
+  assert.ok(spec.cases.length > 30)
+  for (const c of spec.cases) {
+    const r = repositoryKind(c.input.topics, c.input.is_template)
+    assert.equal(r.kind, c.expected.kind, c.name)
+    const want = c.expected.diagnostics.filter((d) => d.field === 'project.kind').map((d) => d.class)
+    assert.deepEqual(r.problem ? [r.problem.class] : [], want, c.name)
   }
 })

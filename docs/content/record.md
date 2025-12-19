@@ -60,7 +60,7 @@ A sample announcement, byte for byte as the action writes it:
 | `project.emoji` | one emoji, or `null` | the description of the repository |
 | `project.about` | what the project is, one line, or `null` | the description of the repository |
 | `project.url` | the https homepage of the repository, or `null`: the name then leads to the repository | the repository on GitHub |
-| `project.kind` | one of the kinds below, or `null` | the `kind` input, or `action` for `*-action` |
+| `project.kind` | a kind below, or `null` | the `kind` input, else the Template flag or the topic `kind--<kind>`, else `action` for `*-action` |
 | `repository` | `owner/name`, as it was named then | the repository on GitHub |
 | `repository_id` | its GitHub id, which survives a transfer or a rename | the repository on GitHub |
 | `tag` | the stable tag `vX.Y.Z`; the key of the announcement in its path | `tag` or `source-tag` |
@@ -102,7 +102,7 @@ A changelog repository writes milestones and revivals by hand, with `written_by:
 
 ## The kinds of project
 
-`project.kind` is one of `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site` when the action writes it, or `null`. Research news and site news differ by the kind.
+`project.kind` is one of `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`, the kinds in use, or `null`; a topic `kind--<kind>` may give a value outside them, lowercase words joined by single hyphens, which the contract takes as it is. Research news and site news differ by the kind.
 
 ## Neighbours
 

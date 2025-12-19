@@ -63,6 +63,29 @@ export function matchesKey(file, key) {
 // kindOf guesses the kind of a project from its repository name.
 export const kindOf = (repositoryName) => (/-action$/.test(repositoryName) ? 'action' : null)
 
+// AXIS_VALUE is the value of an axis of the Hugs contract: lowercase words
+// joined by single hyphens.
+export const AXIS_VALUE = /^[a-z0-9]+(-[a-z0-9]+)*$/
+
+// repositoryKind reads the axis kind of the Hugs contract from the
+// repository, as every hub reads it: the topics kind--<kind>, one, and the
+// Template flag, which alone gives template. The dictionary is open: a value
+// outside the kinds in use is carried as it is. { kind, problem }: problem
+// is null, or { class, code, detail } with the class and the label of the
+// shared specification of the hubs; a form error gives the kind null.
+export function repositoryKind(topics, isTemplate) {
+  const values = (Array.isArray(topics) ? topics : []).filter((t) => typeof t === 'string' && t.startsWith('kind--')).map((t) => t.slice(6))
+  const error = (code, detail) => ({ kind: null, problem: detail === undefined ? { class: 'form-error', code } : { class: 'form-error', code, detail } })
+  if (values.length > 1) return error('multiple-values', values.join(', '))
+  if (!values.length) return isTemplate ? { kind: 'template', problem: null } : { kind: null, problem: { class: 'warning', code: 'no-declaration' } }
+  const [v] = values
+  if (!v) return error('empty-value')
+  if (!AXIS_VALUE.test(v)) return error('invalid-value', v)
+  if (v === 'template' && !isTemplate) return error('template-without-flag', v)
+  if (v !== 'template' && isTemplate) return error('kind-against-template-flag', v)
+  return { kind: v, problem: null }
+}
+
 // releaseRecord builds the announcement of a release, every key in the order
 // of the schema and every absent value null.
 export function releaseRecord(r) {

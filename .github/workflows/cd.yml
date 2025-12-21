@@ -1,11 +1,12 @@
 name: cd
 
 # Publishes the GitHub release of a version tag, with the release note from
-# docs/content/changelog/ as its body, then announces it with the action
-# itself. Immutable releases lock the tag once the release exists. Dispatch
-# it for a tag pushed before this workflow, or to announce a released tag
-# again: the announcement then runs the code of main, so a bug of the action
-# at the tag never needs the tag moved.
+# docs/content/changelog/ as its body; cd.hub.yml then publishes its channels
+# and announces it with the action itself. Immutable releases lock the tag
+# once the release exists. Dispatch it for a tag pushed before this workflow,
+# or to publish and announce a released tag again: the announcement then
+# runs the code of main, so a bug of the action at the tag never needs the
+# tag moved.
 
 on:
   push:
@@ -17,10 +18,6 @@ on:
         description: The version tag to release and announce, e.g. v0.1.0.
         type: string
         required: true
-      dry-run:
-        description: Build and check the announcement without writing it.
-        type: boolean
-        default: false
 
 concurrency:
   group: cd-${{ inputs.tag || github.ref_name }}
@@ -100,7 +97,8 @@ jobs:
       # the note and the picture pass what the action asks of every project,
       # and the record they make passes the schema: an announcement that
       # would be refused never gets a release. The action's own command, at
-      # the tag, with the inputs of the announcement below; it gives the
+      # the tag, with the inputs of the announcement in cd.hub.yml, which adds
+      # the links of the hub as neighbours; it gives the
       # title and the body of the release, read with the action's parser
       - name: Check the note and the picture
         if: steps.tag.outputs.released != 'true'
@@ -128,74 +126,9 @@ jobs:
           done
           exit 1
 
-  # a job of its own: if the announcement fails after the release is out,
-  # rerun this job alone, or dispatch cd with the tag to run it with main.
-  # The token it mints carries every permission the App has on the changelog
-  # repository. The condition keeps a dispatch from another branch from
-  # running it by mistake; it is no boundary, since a dispatch reads the
-  # workflow of the dispatched ref.
-  # a changelog per row of the matrix: each announces on its own, so a
-  # failure is rerun alone. Add a row to announce there too, delete one to
-  # stop.
-  changelog:
-    name: Announcing the release (${{ matrix.owner }}/${{ matrix.repo }})
-    needs: [ release ]
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # the maker's own site
-          - { owner: octopot, repo: kamil.samigullin.info }
-          # the changelog of the line, behind changelog.octolab.org
-          - { owner: octolab, repo: changelog }
-
-    steps:
-      # without the Releaser credentials warn and end successfully
-      - name: Check the Releaser credentials
-        id: preflight
-        env:
-          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-        run: |
-          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
-            echo 'ready=true' >> "${GITHUB_OUTPUT}"
-          else
-            echo '::warning title=Changelog::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; nothing was announced.'
-            echo 'ready=false' >> "${GITHUB_OUTPUT}"
-          fi
-      # the code that runs: the tag on a tag push, main on a dispatch
-      - name: Checkout the action
-        if: steps.preflight.outputs.ready == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ github.sha }}', persist-credentials: false }
-      # no permission-* inputs: the token inherits Variables: read, which
-      # the gate needs to read PUB_CHANGELOG
-      - name: Mint the changelog token
-        if: steps.preflight.outputs.ready == 'true'
-        id: changelog
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-          owner: ${{ matrix.owner }}
-          repositories: ${{ matrix.repo }}
-      - name: Announce the release
-        if: steps.preflight.outputs.ready == 'true'
-        uses: ./
-        with:
-          token: ${{ steps.changelog.outputs.token }}
-          catalog-repository: ${{ matrix.owner }}/${{ matrix.repo }}
-          source-tag: ${{ inputs.tag || github.ref_name }}
-          notes-url: https://changelog-action.octolab.org/changelog/{tag}/
-          dry-run: ${{ inputs.dry-run || false }}
-
   notify:
     name: Notifying
-    needs: [ ci, release, changelog, hub ]
+    needs: [ ci, release, hub ]
     runs-on: ubuntu-24.04
     if: failure() || success()
 

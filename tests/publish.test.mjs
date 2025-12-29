@@ -301,10 +301,57 @@ test('a tree too large to list is refused', async () => {
   await assert.rejects(run(world({ records: { x: {} }, truncated: true })).result, /too large to list/)
 })
 
-test('retries run out, and another GraphQL error is not retried', async () => {
-  await assert.rejects(run(world({ stale: 10 })).result, /kept moving; 5 attempts failed/)
-  const w = world({ graphqlError: Object.assign(new Error('graphql: 200 FORBIDDEN'), { graphql: [{ type: 'FORBIDDEN' }] }) })
-  await assert.rejects(run(w).result, /FORBIDDEN/)
+const forbiddenWrite = () => Object.assign(new Error('graphql: 200 FORBIDDEN'), { graphql: [{ type: 'FORBIDDEN' }] })
+
+test('retries run out after five attempts', async () => {
+  for (const staleError of [undefined, forbiddenWrite()]) {
+    const w = world({ stale: 10, staleError })
+    await assert.rejects(run(w).result, /kept moving; 5 attempts failed/)
+    assert.equal(w.stale, 5)
+    assert.equal(w.commits.length, 0)
+  }
+})
+
+test('FORBIDDEN is retried when main moved', async () => {
+  const w = world({ stale: 1, staleError: forbiddenWrite() })
+  assert.equal((await run(w).result).decision, 'publish')
+  assert.equal(w.commits.length, 1)
+  assert.match(w.commits[0].expectedHeadOid, /\+$/)
+})
+
+test('FORBIDDEN leaves a competing announcement of the same release intact', async () => {
+  const first = world()
+  await run(first).result
+  const announcement = first.commits[0].fileChanges.additions[0]
+  const bytes = Buffer.from(announcement.contents, 'base64')
+  const filename = announcement.path.split('/').at(-1)
+  const w = world({
+    stale: 1, staleError: forbiddenWrite(),
+    onStale: (state) => { state.records.reminders = { [filename]: bytes } },
+  })
+  const result = await run(w).result
+  assert.deepEqual([result.decision, result.changed], ['unchanged', false])
+  assert.equal(w.commits.length, 0)
+  assert.deepEqual(w.records.reminders[filename], bytes)
+})
+
+test('FORBIDDEN with an unchanged or unreadable head preserves the original error', async () => {
+  const error = forbiddenWrite()
+  const unchanged = world({ graphqlError: error })
+  const unreadable = world({
+    stale: 1, staleError: error,
+    onStale: (w) => { w.headError = new Error('head probe failed') },
+  })
+  for (const w of [unchanged, unreadable]) {
+    await assert.rejects(run(w).result, (err) => err === error)
+    assert.equal(w.commits.length, 0)
+  }
+})
+
+test('unrelated GraphQL failures are propagated even when main moved', async () => {
+  const error = Object.assign(new Error('graphql: 200 UNPROCESSABLE'), { graphql: [{ type: 'UNPROCESSABLE' }] })
+  const w = world({ stale: 1, staleError: error })
+  await assert.rejects(run(w).result, (err) => err === error)
   assert.equal(w.commits.length, 0)
 })
 
@@ -557,7 +604,7 @@ test('the gate and ownership.yml are read again on every attempt', async () => {
   assert.equal(w.commits.length, 0)
 
   // another repository claimed the name while main moved
-  const v = world({ ownership: '', stale: 1, onStale: (x) => (x.ownership = 'reminders: {"7": "octolab/reminders"}\n') })
+  const v = world({ ownership: '', stale: 1, staleError: forbiddenWrite(), onStale: (x) => (x.ownership = 'reminders: {"7": "octolab/reminders"}\n') })
   await assert.rejects(run(v).result, /reminders is held by octolab\/reminders \(repository 7\)/)
   assert.equal(v.commits.length, 0)
 

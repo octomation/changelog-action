@@ -443,7 +443,13 @@ export async function publish(opts, deps = {}) {
       })
       created = data.createCommitOnBranch.commit
     } catch (err) {
-      if (!isStale(err)) throw err
+      if (!isStale(err)) {
+        if (!err.graphql?.some((e) => e.type === 'FORBIDDEN')) throw err
+        // GitHub can refuse a competing write with an opaque FORBIDDEN.
+        // Only a confirmed change of head warrants another attempt.
+        const current = await headOf(cat.rest, catalog).catch(() => null)
+        if (!current || current === head) throw err
+      }
       if (attempt >= ATTEMPTS) refuse(`main of ${catalog} kept moving; ${ATTEMPTS} attempts failed, run it again`)
       log(`main moved while publishing (attempt ${attempt}); retrying`)
       await wait(backoff(attempt))

@@ -96,7 +96,10 @@ export function clients(w) {
         const page = Number(/[?&]page=(\d+)/.exec(p)?.[1] ?? 1)
         return { total_count: w.variables.length, variables: w.variables.slice((page - 1) * 30, page * 30) }
       }
-      if (p === `/repos/${CATALOG}/git/ref/heads/main`) return { object: { sha: w.head } }
+      if (p === `/repos/${CATALOG}/git/ref/heads/main`) {
+        if (w.headError) throw w.headError
+        return { object: { sha: w.head } }
+      }
       if (p === `/repos/${CATALOG}/git/commits/${w.head}`) return { tree: { sha: 'root' } }
       if (p === `/repos/${CATALOG}/git/trees/root`) return { tree: Object.keys(w.records).length ? [{ path: 'history', type: 'tree', sha: 'history' }] : [] }
       if (p === `/repos/${CATALOG}/git/trees/history`) return { truncated: Boolean(w.truncated), tree: Object.keys(w.records).map((d) => ({ path: d, type: 'tree', sha: `project:${d}` })) }
@@ -128,7 +131,7 @@ export function clients(w) {
         w.head = `${w.head}+`
         // what another writer changed while main moved
         w.onStale?.(w)
-        throw Object.assign(new Error('stale'), { graphql: [{ type: 'STALE_DATA' }] })
+        throw w.staleError ?? Object.assign(new Error('stale'), { graphql: [{ type: 'STALE_DATA' }] })
       }
       w.commits.push(input)
       // the commit lands: ownership.yml as the commit wrote it

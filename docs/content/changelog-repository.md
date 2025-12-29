@@ -68,7 +68,7 @@ The package of the action ships the check a changelog repository runs, so that t
 
 ```json
 "devDependencies": {
-  "changelog-action": "github:octomation/changelog-action#v0.4.2"
+  "changelog-action": "github:octomation/changelog-action#v0.4.3"
 }
 ```
 

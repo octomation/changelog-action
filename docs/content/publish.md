@@ -94,14 +94,14 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Written-by: octomation/changelog-action@v0.4.2
+Written-by: octomation/changelog-action@v0.4.3
 ```
 
 It adds `history/<project>/<day>-<tag>.json` and, when the project has a picture, `history/<project>/<day>-<tag>.png` next to it. When it claims the name, or rewrites the label of its line, it writes `ownership.yml` in the same commit, and the body says so before `Source:`: `Claims <project> for <owner>/<repo> in ownership.yml.` or `Rewrites the label of <project> in ownership.yml to <owner>/<repo>.`
 
 ## 8. A race on main
 
-The commit names the head it was built on. When `main` moved in between, the action reads it again and decides again, `hugs.json`, the gate and `ownership.yml` included, then retries, up to 5 attempts with a growing pause. After the fifth, it refuses and asks for a rerun.
+The commit names the head it was built on. When `main` moved in between, the action reads it again and decides again, `hugs.json`, the gate and `ownership.yml` included, then retries, up to 5 attempts with a growing pause. After the fifth, it refuses and asks for a rerun. When GitHub returns GraphQL `FORBIDDEN` during the write, the action checks the head again. It retries only when the head has changed and reports the original error when the head is unchanged or cannot be read.
 
 What the action checks at the head before the push is what it can see. It does not make two edits of the registry at once safe, nor a change of `PUB_CHANGELOG` while a release of that repository runs: the owner of the changelog repository follows [the procedures of the registry](/changelog-repository/#administer-the-registry).
 

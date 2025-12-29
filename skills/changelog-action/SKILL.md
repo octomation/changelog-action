@@ -19,9 +19,9 @@ compatibility: >-
   --catalog-repository the changelog, from GitHub.
 metadata:
   author: octomation
-  version: "0.4.2"
+  version: "0.4.3"
   tool: changelog-action
-  tool-version-range: ">=0.4.2 <0.5.0"
+  tool-version-range: ">=0.4.3 <0.5.0"
   summary: "Announces a project's releases in a changelog of Hugs: AGENTS.md blocks, the hub workflows and a preview of the announcement."
   platforms: macos linux
 ---
@@ -257,7 +257,7 @@ read, print or write the value of a secret or of `PUB_CHANGELOG`.
 connection; run it with the tag of the next release once its note is written:
 
 ```sh
-npx --yes github:octomation/changelog-action#v0.4.2 preview --tag vX.Y.Z --catalog-repository <owner/name> [--notes-url <https URL>] [--project <name>] [--note <path>]
+npx --yes github:octomation/changelog-action#v0.4.3 preview --tag vX.Y.Z --catalog-repository <owner/name> [--notes-url <https URL>] [--project <name>] [--note <path>]
 ```
 
 Without `--tag` it takes the newest stable note. It runs `command: check` of

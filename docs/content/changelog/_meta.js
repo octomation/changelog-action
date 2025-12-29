@@ -1,5 +1,6 @@
 export default {
   index: { title: 'All releases', theme: { toc: false, breadcrumb: false } },
+  'v0.4.2': 'v0.4.2 — Guide projects through series and links.',
   'v0.4.1': 'v0.4.1 — The markers of the skill are v1 again.',
   'v0.4.0': 'v0.4.0 — One row per changelog.',
   'v0.3.1': 'v0.3.1 — A skill connects the changelog.',

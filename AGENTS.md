@@ -65,7 +65,7 @@ Every `uses:` in the workflows, and every other action in the skill's templates,
 
 `schema/hugs/` is the contract of Hugs, number 1: a copy of the package of `octolab/hugs` `schema/`, every `*.cue` file byte for byte. It is the contract with every changelog repository, with every project, and with the other channel actions whose links an announcement keeps.
 
-- The action never edits the copy. A change of the form is a change of the package in `octolab/hugs`, with the next number; the action takes the new package whole, as a new copy.
+- Change the contract in `octolab/hugs` and copy the entire CUE package here. Optional fields keep the contract number. Upgrade readers before publishers start writing those fields. A new required field or a change of meaning needs a new number.
 - An announcement passes `#ChangelogVersion`; the link of `command: link` passes `#ChangelogRef`; the input `links` passes `#Neighbors`. `publish` checks the announcement before the commit, and refuses to write into a changelog repository whose `hugs.json` is missing, of another type, or accepts an older contract than `CONTRACT` in `scripts/schema.mjs`.
 - An announcement holds facts, never the address of a page or a command: Hugs makes those from the facts and the configuration of the showcases.
 - The rules CUE cannot see live in `scripts/check.mjs`, and `publish` runs them on its announcement: never write a rule only in the prose.
@@ -130,11 +130,12 @@ Once:
 
 - **Repository description** — one line, `<emoji> <what it is>.` Every hub shows it.
 - **Website** — the https address of the project's site, if it has one.
-- **Topics** — declare the axes with topics of the form `<axis>--<value>`: one `kind--<kind>` (a template repository needs none: the Template flag says it), one `theme--<theme>`, at most one `family--<family>`, and `status--<status>` when the project is not active. An archived project is declared by the Archived flag. The prefixes `kind--`, `theme--`, `family--`, `status--` are reserved. Values are open; the ones in use today are:
+- **Topics** — declare the axes with topics of the form `<axis>--<value>`: one `kind--<kind>` (a template repository needs none: the Template flag says it), one `theme--<theme>`, at most one `family--<family>`, optionally one `series--<slug>` within that family, and `status--<status>` when the project is not active. An archived project is declared by the Archived flag. The prefixes `kind--`, `theme--`, `family--`, `series--`, `status--` are reserved. Values are open; the ones in use today are:
   - kinds: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template`, `site`
   - themes: `agents`, `dev-workflow`, `knowledge`, `productivity`, `go-toolkit`, `platform`
   - families: `octolab`, `tact`, `sparkle`, `hugs`, `lifeos`
   - statuses: `experimental`, `legacy`
+- **Project guides** — `.github/hugs.json` may hold `{"guides":{"human":"docs/","agent":"docs/agents/"}}`. Supply either path or both, relative to the HTTPS website. Remove or adapt this file when creating a project from a template. Activate guides or series only once every target showcase accepts them.
 - **README** — open it with `# Name` and a paragraph about the project before the first subheading. The hubs take the title from that heading and the description from that paragraph. For them to get both: the heading is a `#` line, not `<h1>` and not an underlined title, and not a generic word (`Tool`, `Service`, `Module`, `Library`, `Template`, `Project`); the paragraph stands outside a quote, is not set wholly in bold or italics, and is at most 400 characters. A quote, badges and a bold line in the header are fine, but none of them becomes the description.
 - **`docs/public/thumb.png`** — PNG, 2400×1260 or 1200×630, at most 2 MiB. Use the same file as the site's `og:image`.
 - **`docs/public/icon.svg`** — a square mark, at most 64 KiB, no scripts and no external references.

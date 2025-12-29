@@ -21,7 +21,7 @@ Until v0.2.1 the action owned the record format, `schema/changelog.cue`, the con
 
 ## The contract of Hugs, facts only
 
-Since v0.2.2 the form is the contract of Hugs, number 1: one CUE package in `octolab/hugs` that every channel action and every showcase of the family share, kept unchanged in the action's `schema/hugs/`. A change of the form is the next number of that package, never an edit of the copy. The check the package ships still lives in one place, and what passes the action passes the changelog repository.
+Since v0.2.2 the form is the contract of Hugs, number 1: one CUE package in `octolab/hugs` that every channel action and every showcase of the family share, kept unchanged in the action's `schema/hugs/`. The contract changes in Hugs. An optional field keeps the number, so existing records remain valid. Older validators reject unknown keys, so upgrade readers before publishing a new field. The check the package ships still lives in one place, and what passes the action passes the changelog repository.
 
 An announcement holds facts, never the address of a page or a command: the site of a showcase is written once, in its own `hugs.json`, and Hugs builds pages, commands and the links to neighbours from the facts. So an announcement is `history/<project>/<day>-<key>.json`, the layout every showcase shares, and it keeps the links of the other channels of the same release as `neighbors`, as the publisher passed them.
 

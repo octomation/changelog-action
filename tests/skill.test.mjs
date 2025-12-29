@@ -125,7 +125,7 @@ test('hub:presentation is the common block of the hub skills, word for word', ()
   // sha256 of blocks/presentation.md of the skills of brew, install,
   // skills and vanity: one text in every hub skill
   const sum = createHash('sha256').update(readFileSync(join(SKILL, 'blocks/presentation.md'))).digest('hex')
-  assert.equal(sum, 'c26587af56224efec56b4a1ece0f6c56f8037a113e31588def84600089722376')
+  assert.equal(sum, '647870098e579c48d586fd141945117ac1c5e8868a886832653e3f65a0552ede')
 })
 
 test('connect writes the layout of the hubs into an empty project, and a second run changes nothing', () => {

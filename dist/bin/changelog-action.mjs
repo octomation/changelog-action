@@ -312,17 +312,17 @@ var RE_BLOCK_HTML = new RegExp(`^</?(?:${names(BLOCK_NAMES)})(?:${S}|[/>]|$)`);
 var RE_BLOCK_DEFINITION = new RegExp(`^\\[[^\\]]+\\]:[ \\t]*${NS}`);
 
 // scripts/schema.mjs
-import { mkdtempSync as mkdtempSync2, readdirSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join2 } from "node:path";
-import { fileURLToPath } from "node:url";
 
-// scripts/cue.mjs
+// node_modules/@octolab/hugs/record-core/cue.mjs
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 var CUE_VERSION = "v0.18.0";
 var CUE_SHA256 = {
   "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
@@ -415,23 +415,35 @@ function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
     return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
   }
 }
+function schemaDirectory(caller = import.meta.url) {
+  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
+  return dirname(fileURLToPath(new URL("core.cue", url)));
+}
+function schemaFiles(directory) {
+  return readdirSync(directory).filter((name) => name.endsWith(".cue")).sort().map((name) => join(directory, name));
+}
+function vetFiles(cue, definition, schemas, files, options) {
+  if (files.length === 0) return [];
+  const positional = [...schemas, ...files].map((file) => file.startsWith("-") ? `./${file}` : file);
+  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
+}
+
+// node_modules/@octolab/hugs/record-core/contract.mjs
+var CONTRACT = 1;
 
 // scripts/schema.mjs
-var SCHEMA_DIR = fileURLToPath(
-  true ? new URL("../schema/hugs/", import.meta.url) : new URL(".", import.meta.resolve("@octolab/hugs/schema/core.cue"))
-);
-var SCHEMA = readdirSync(SCHEMA_DIR).filter((f) => f.endsWith(".cue")).sort().map((f) => join2(SCHEMA_DIR, f));
-var CONTRACT = 1;
+var SCHEMA_DIR = schemaDirectory(import.meta.url);
+var SCHEMA = schemaFiles(SCHEMA_DIR);
 var VERSION_DEFINITION = "#ChangelogVersion";
-function vetFiles(cue, files, definition) {
-  return cueVet(cue, ["-c", "-d", definition, ...SCHEMA, ...files]);
+function vetFiles2(cue, files, definition) {
+  return vetFiles(cue, definition, SCHEMA, files);
 }
 function vet(cue, text, definition = VERSION_DEFINITION) {
   const dir = mkdtempSync2(join2(tmpdir2(), "changelog-record-"));
   try {
     const file = join2(dir, "record.json");
     writeFileSync2(file, text);
-    return vetFiles(cue, [file], definition).map((line) => line.replaceAll(dir, ".").replaceAll(SCHEMA_DIR, "schema/hugs/"));
+    return vetFiles2(cue, [file], definition).map((line) => line.replaceAll(dir, ".").replaceAll(SCHEMA_DIR, "schema/hugs"));
   } finally {
     rmSync2(dir, { recursive: true, force: true });
   }
@@ -657,7 +669,7 @@ function ownershipProblems(root, records) {
   }
   return problems;
 }
-function check(root, { cue, vet: vet2 = vetFiles } = {}) {
+function check(root, { cue, vet: vet2 = vetFiles2 } = {}) {
   const { records, problems } = readTree(root);
   for (const r of records) for (const p of placeProblems(r.project, r.stem, r.record, r.picture)) problems.push(`${r.at}: ${p}`);
   const known = records.filter((r) => KINDS.includes(r.record?.kind));

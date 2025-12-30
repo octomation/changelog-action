@@ -49,7 +49,7 @@ import { join, resolve } from 'node:path'
 
 import { check } from './check.mjs'
 import { connect, DEFAULT_NOTE } from './connect.mjs'
-import { ensureCue } from './cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { RefusedError, UsageError } from './errors.mjs'
 import { prepare } from './prepare.mjs'
 import { STABLE } from './record.mjs'

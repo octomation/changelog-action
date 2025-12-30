@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { RefusedError } from '../scripts/errors.mjs'
 import { MERGE, registration } from '../scripts/gate.mjs'
 import { kindFrom, publish } from '../scripts/publish.mjs'

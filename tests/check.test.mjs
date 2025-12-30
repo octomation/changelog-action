@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { VERSION } from '../scripts/action.mjs'
 import { check } from '../scripts/check.mjs'
 import { cli, parse } from '../scripts/cli.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { canonical } from '../scripts/record.mjs'
 import { publish } from '../scripts/publish.mjs'
 import { CALLER, CALLER_ID, CATALOG, clients, png, SHOWCASE, TAG, world } from './fake.mjs'
@@ -216,8 +216,13 @@ test('the package ships the check, its command, the contract and the example', (
     const run = () => spawnSync(process.execPath, [join(root, pkg.bin['changelog-action']), 'check', '--root', fixture], {
       cwd: tmpdir(), encoding: 'utf8', env,
     })
+    const action = () => spawnSync(process.execPath, [join(root, 'dist/scripts/action.mjs')], {
+      cwd: tmpdir(), encoding: 'utf8', env: { ...env, GITHUB_WORKSPACE: root, INPUT_COMMAND: 'vet', INPUT_PATH: 'examples/changelog' },
+    })
     const valid = run()
     assert.equal(valid.status, 0, valid.stderr)
+    const accepted = action()
+    assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr)
     assert.match(valid.stdout, /changelog: 2 records, 1 projects/)
 
     const history = join(fixture, 'history', 'reminders')
@@ -229,6 +234,9 @@ test('the package ships the check, its command, the contract and the example', (
     const invalid = run()
     assert.equal(invalid.status, 1, invalid.stderr)
     assert.match(invalid.stderr, /#ChangelogVersion/)
+    const refused = action()
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr)
+    assert.match(refused.stdout, /#ChangelogVersion/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

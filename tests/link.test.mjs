@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { main } from '../scripts/action.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { linkSlogan } from '../scripts/link.mjs'
 import { vet } from '../scripts/schema.mjs'
 import { CALLER, CATALOG, clients, NOTE, TAG, world } from './fake.mjs'

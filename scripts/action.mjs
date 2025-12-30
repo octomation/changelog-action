@@ -13,6 +13,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { collector, TITLE } from './attention.mjs'
+import { check as checkCatalog } from './check.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { RefusedError, UsageError } from './errors.mjs'
 import { link } from './link.mjs'
 import { prepare } from './prepare.mjs'
@@ -27,7 +29,7 @@ const input = (name, env) => (env[`INPUT_${name.replace(/ /g, '_').toUpperCase()
 export const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
 
 const OUTPUTS = ['decision', 'changed', 'commit', 'path', 'project', 'title', 'body-file', 'link']
-export const COMMANDS = ['publish', 'check', 'link']
+export const COMMANDS = ['publish', 'check', 'link', 'vet']
 
 // tagOf is the release tag: the input tag, the one cd.hub.yml passes, or
 // source-tag, which defaults to the ref the workflow runs on.
@@ -132,6 +134,14 @@ export async function main(env = process.env, deps = {}) {
   try {
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be ${COMMANDS.join(' or ')}, not ${command}`)
     if (command === 'check') return await check(env, deps, writtenBy, notes)
+    if (command === 'vet') {
+      const root = resolve(env.GITHUB_WORKSPACE || '.', input('path', env) || '.')
+      const result = checkCatalog(root, { cue: deps.cue || (await ensureCue({ env })) })
+      if (result.problems.length) throw new RefusedError(result.problems.join('\n'))
+      writeOutputs({ decision: 'pass', changed: false }, env)
+      console.log(`changelog: ${result.records} records, ${result.projects} projects`)
+      return 0
+    }
     if (command === 'link') return await linkStep(env, deps, notes)
     const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
     if (!tagOf(env)) missing.push('tag')
@@ -167,7 +177,7 @@ export async function main(env = process.env, deps = {}) {
     console.log(`::error::${escape(err.message)}`)
     summarize(env, notes)
     // check refuses a release that the announcement would refuse
-    if (command === 'check' && err instanceof RefusedError) writeOutputs({ decision: 'refuse', changed: false }, env)
+    if (command === 'vet' || (command === 'check' && err instanceof RefusedError)) writeOutputs({ decision: 'refuse', changed: false }, env)
     return err instanceof UsageError ? 2 : 1
   }
 }

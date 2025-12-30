@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { main } from '../scripts/action.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { decide, MERGE, registration, registryOf, sharing } from '../scripts/gate.mjs'
 import { checkPicture, frontMatter, heading, readNote, sloganOf } from '../scripts/note.mjs'
 import { canonical, matchesKey, releaseRecord, repositoryKind, toSecond } from '../scripts/record.mjs'
@@ -187,7 +187,7 @@ test('the opaque client keeps response bodies out of its errors', async () => {
 
 test('the entry point passes the released commit only on a tag, and writes the outputs', async () => {
   const { clients, world, CALLER, CATALOG } = await import('./fake.mjs')
-  const { ensureCue: cueOf } = await import('../scripts/cue.mjs')
+  const { ensureCue: cueOf } = await import('@octolab/hugs/cue')
   const cue = await cueOf()
   const dir = mkdtempSync(join(tmpdir(), 'changelog-main-'))
   try {
@@ -209,7 +209,7 @@ test('the entry point passes the released commit only on a tag, and writes the o
 
 test('a warning is an annotation with its topic and a bullet of Needs attention, first in the summary; a notice is not', async () => {
   const { clients, world, CALLER, CALLER_ID, CATALOG } = await import('./fake.mjs')
-  const { ensureCue: cueOf } = await import('../scripts/cue.mjs')
+  const { ensureCue: cueOf } = await import('@octolab/hugs/cue')
   const cue = await cueOf()
   const dir = mkdtempSync(join(tmpdir(), 'changelog-main-'))
   try {

@@ -64,19 +64,18 @@ Announcements follow `#ChangelogVersion` of the contract of Hugs, the package `s
 
 ## The check
 
-The package of the action ships the check a changelog repository runs, so that the repository writes none of its rules itself. Pin the package as an npm dependency on a tag, which Dependabot bumps and whose commit the lockfile holds:
-
-```json
-"devDependencies": {
-  "changelog-action": "github:octomation/changelog-action#v0.4.4"
-}
-```
-
-It installs `bin/`, `schema/`, `scripts/` and `examples/`, and the command `changelog-action`. Run it before the build, in CI:
+Call `./.github/actions/reader` after checkout in CI and in the build. The reader pins the release of the action in `.github/actions/reader/action.yml`. Use the full commit of the release tag. Include `/.github/actions/*` in Dependabot's GitHub Actions directories.
 
 ```yaml
-- name: Check the changelog
-  run: npx changelog-action check
+name: Check the showcase
+description: Check the published records with the action that writes them.
+runs:
+  using: composite
+  steps:
+    - uses: octomation/changelog-action@<sha> # v0.4.5
+      with:
+        command: vet
+        path: .
 ```
 
 `changelog-action check [--root DIR]` checks the announcements under `DIR/history/`, the current directory by default:

@@ -1,5 +1,6 @@
 export default {
   index: { title: 'All releases', theme: { toc: false, breadcrumb: false } },
+  'v0.4.5': 'v0.4.5 — Check announcements with the action.',
   'v0.4.4': 'v0.4.4 — Share project details across Hugs.',
   'v0.4.3': 'v0.4.3 — Retry concurrent announcements.',
   'v0.4.2': 'v0.4.2 — Guide projects through series and links.',

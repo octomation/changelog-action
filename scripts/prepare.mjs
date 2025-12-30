@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { placeOf, placeProblems } from './check.mjs'
-import { ensureCue } from './cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { annotation, TITLE } from './attention.mjs'
 import { RefusedError, UsageError } from './errors.mjs'
 import { client, encodePath } from './github.mjs'

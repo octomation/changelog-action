@@ -7,7 +7,7 @@
 // changelog that accepts the contract. No clone, no branch. See README.md.
 
 import { placeOf, placeProblems } from './check.mjs'
-import { ensureCue } from './cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { RefusedError, UsageError } from './errors.mjs'
 import { annotation, TITLE } from './attention.mjs'
 import { admitted, VARIABLE } from './gate.mjs'

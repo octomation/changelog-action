@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { main } from '../scripts/action.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { CALLER, CALLER_ID, clients, NOTE, png, TAG, world } from './fake.mjs'
 
 const cue = await ensureCue()

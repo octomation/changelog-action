@@ -28,9 +28,13 @@ inputs:
       link prints the link of the changelog channel for the other channels of
       the release (#ChangelogRef): the changelog repository, the project's
       name there, the tag, the note on the project's site and its slogan,
-      from a checkout of the tag.
+      from a checkout of the tag. vet checks a changelog checkout.
     required: false
     default: publish
+  path:
+    description: vet. Path to the changelog checkout, relative to the workspace or absolute.
+    required: false
+    default: .
   token:
     description: >-
       Token with contents write access to the changelog repository; it also
@@ -110,10 +114,10 @@ outputs:
     description: >-
       What the run did. publish: publish (wrote the record), unchanged (the
       changelog repository announces the release already), skip (a
-      prerelease). check: pass, or refuse (the step fails). link: link, or
+      prerelease). check and vet: pass, or refuse (the step fails). link: link, or
       none (no link).
   changed:
-    description: Whether this run wrote a commit; false for check and link.
+    description: Whether this run wrote a commit; false for check, link and vet.
   commit:
     description: A commit of the changelog repository that holds the announcement, the head of main when it was there already; empty in a dry run or a skip.
   path:

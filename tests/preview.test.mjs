@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { cli, newestTag, originOf } from '../scripts/cli.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { CALLER, CALLER_ID, NOTE, png } from './fake.mjs'
 
 const cue = await ensureCue()

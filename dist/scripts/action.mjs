@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 // scripts/action.mjs
-import { appendFileSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, rmSync as rmSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { appendFileSync, mkdirSync as mkdirSync2, readFileSync as readFileSync4, realpathSync, rmSync as rmSync3, writeFileSync as writeFileSync4 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { dirname as dirname2, join as join4, resolve as resolve3 } from "node:path";
+import { dirname as dirname2, join as join5, resolve as resolve3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // scripts/attention.mjs
@@ -41,93 +41,15 @@ function collector({ title, log = console.log, warn } = {}) {
   };
 }
 
+// scripts/check.mjs
+import { readdirSync as readdirSync2, readFileSync, statSync } from "node:fs";
+import { join as join3 } from "node:path";
+
 // scripts/errors.mjs
 var UsageError = class extends Error {
 };
 var RefusedError = class extends Error {
 };
-
-// scripts/link.mjs
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-
-// scripts/github.mjs
-var APIError = class extends Error {
-  constructor(message, status, body) {
-    super(message);
-    this.status = status;
-    this.body = body;
-  }
-};
-var TRANSIENT = /* @__PURE__ */ new Set([500, 502, 503, 504]);
-var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
-var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
-function client(token, { env = process.env, wait = sleep, opaque = false } = {}) {
-  const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
-  const graphqlURL = env.GITHUB_GRAPHQL_URL || `${api}/graphql`;
-  const headers = {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "octomation-changelog-action",
-    ...token ? { Authorization: `Bearer ${token}` } : {}
-  };
-  const send = async (url, init) => {
-    const retry = init.method === "GET";
-    for (let attempt = 1; ; attempt++) {
-      let res;
-      try {
-        res = await fetch(url, { ...init, signal: AbortSignal.timeout(6e4) });
-      } catch (err) {
-        if (!retry || attempt >= 3) throw new APIError(`${init.method} ${url}: ${err.message}`, 0);
-        await wait(1e3 * attempt);
-        continue;
-      }
-      if (retry && TRANSIENT.has(res.status) && attempt < 3) {
-        await wait(1e3 * attempt);
-        continue;
-      }
-      return res;
-    }
-  };
-  const rest = async (method, path, body) => {
-    const res = await send(`${api}${path}`, {
-      method,
-      headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
-      body: body ? JSON.stringify(body) : void 0
-    });
-    if (res.status === 404 && method === "GET") return null;
-    const text2 = await res.text();
-    if (!res.ok) throw new APIError(opaque ? `${method} ${path}: ${res.status}` : `${method} ${path}: ${res.status} ${text2.slice(0, 500)}`, res.status, text2);
-    if (!text2) return null;
-    try {
-      return JSON.parse(text2);
-    } catch {
-      throw new APIError(opaque ? `${method} ${path}: ${res.status}, not JSON` : `${method} ${path}: ${res.status}, not JSON: ${text2.slice(0, 200)}`, res.status, text2);
-    }
-  };
-  const graphql = async (query, variables) => {
-    const res = await send(graphqlURL, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ query, variables })
-    });
-    const text2 = await res.text();
-    let json;
-    try {
-      json = JSON.parse(text2);
-    } catch {
-      throw new APIError(opaque ? `graphql: ${res.status}, not JSON` : `graphql: ${res.status} ${text2.slice(0, 500)}`, res.status, text2);
-    }
-    if (!res.ok || json.errors) {
-      const types = (json.errors || []).map((e) => e.type).filter(Boolean).join(", ");
-      const err = new APIError(opaque ? `graphql: ${res.status}${types ? ` ${types}` : ""}` : `graphql: ${res.status} ${JSON.stringify(json.errors || json).slice(0, 1e3)}`, res.status, text2);
-      err.graphql = json.errors || [];
-      throw err;
-    }
-    return json.data;
-  };
-  return { rest, graphql };
-}
 
 // scripts/note.mjs
 var MAX_SLOGAN = 48;
@@ -425,17 +347,17 @@ var RE_BLOCK_HTML = new RegExp(`^</?(?:${names(BLOCK_NAMES)})(?:${S}|[/>]|$)`);
 var RE_BLOCK_DEFINITION = new RegExp(`^\\[[^\\]]+\\]:[ \\t]*${NS}`);
 
 // scripts/schema.mjs
-import { mkdtempSync as mkdtempSync2, readdirSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join2 } from "node:path";
-import { fileURLToPath } from "node:url";
 
-// scripts/cue.mjs
+// node_modules/@octolab/hugs/record-core/cue.mjs
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 var CUE_VERSION = "v0.18.0";
 var CUE_SHA256 = {
   "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
@@ -528,24 +450,36 @@ function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
     return text2 ? text2.split("\n") : [`cue vet exited with ${err.status}`];
   }
 }
+function schemaDirectory(caller = import.meta.url) {
+  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
+  return dirname(fileURLToPath(new URL("core.cue", url)));
+}
+function schemaFiles(directory) {
+  return readdirSync(directory).filter((name) => name.endsWith(".cue")).sort().map((name) => join(directory, name));
+}
+function vetFiles(cue, definition, schemas, files, options) {
+  if (files.length === 0) return [];
+  const positional = [...schemas, ...files].map((file) => file.startsWith("-") ? `./${file}` : file);
+  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
+}
+
+// node_modules/@octolab/hugs/record-core/contract.mjs
+var CONTRACT = 1;
 
 // scripts/schema.mjs
-var SCHEMA_DIR = fileURLToPath(
-  true ? new URL("../schema/hugs/", import.meta.url) : new URL(".", import.meta.resolve("@octolab/hugs/schema/core.cue"))
-);
-var SCHEMA = readdirSync(SCHEMA_DIR).filter((f) => f.endsWith(".cue")).sort().map((f) => join2(SCHEMA_DIR, f));
-var CONTRACT = 1;
+var SCHEMA_DIR = schemaDirectory(import.meta.url);
+var SCHEMA = schemaFiles(SCHEMA_DIR);
 var VERSION_DEFINITION = "#ChangelogVersion";
 var NEIGHBORS_DEFINITION = "#Neighbors";
-function vetFiles(cue, files, definition) {
-  return cueVet(cue, ["-c", "-d", definition, ...SCHEMA, ...files]);
+function vetFiles2(cue, files, definition) {
+  return vetFiles(cue, definition, SCHEMA, files);
 }
 function vet(cue, text2, definition = VERSION_DEFINITION) {
   const dir = mkdtempSync2(join2(tmpdir2(), "changelog-record-"));
   try {
     const file = join2(dir, "record.json");
     writeFileSync2(file, text2);
-    return vetFiles(cue, [file], definition).map((line2) => line2.replaceAll(dir, ".").replaceAll(SCHEMA_DIR, "schema/hugs/"));
+    return vetFiles2(cue, [file], definition).map((line2) => line2.replaceAll(dir, ".").replaceAll(SCHEMA_DIR, "schema/hugs"));
   } finally {
     rmSync2(dir, { recursive: true, force: true });
   }
@@ -663,6 +597,12 @@ function serialize(names2) {
 `).join("");
 }
 var heldBy = (name, { id, label }) => `${name} is held by ${label} (repository ${id}) in ${FILE}; choose another name, or a maintainer moves the line`;
+function recordProblem(names2, name, id) {
+  const owner = names2.get(name);
+  if (!owner) return `${name} has records but no line in ${FILE}`;
+  if (owner.id !== id) return `repository ${id} does not hold ${name}; ${FILE} gives it to ${owner.label} (${owner.id})`;
+  return null;
+}
 function standing(names2, { name, id }) {
   const owner = names2.get(name);
   if (!owner) return { status: "free", message: `${name}: free, claimed by the first publication; a maintainer can reserve it now` };
@@ -703,6 +643,178 @@ function placeProblems(project, stem, record, picture) {
   if (picture) for (const p of checkPicture(picture)) problems.push(`${file}: ${p}`);
   return problems;
 }
+var isDir = (path) => statSync(path).isDirectory();
+function readTree(root) {
+  const base = join3(root, ROOT);
+  const problems = [];
+  let projects;
+  try {
+    projects = readdirSync2(base).sort();
+  } catch {
+    return { records: [], problems: [`${ROOT}: no such directory under ${root}`] };
+  }
+  const records = [];
+  for (const project of projects) {
+    const dir = join3(base, project);
+    if (!isDir(dir)) {
+      problems.push(`${ROOT}/${project}: only project directories belong in ${ROOT}/`);
+      continue;
+    }
+    const files = readdirSync2(dir).sort();
+    for (const file of files) {
+      const at = `${ROOT}/${project}/${file}`;
+      if (isDir(join3(dir, file))) {
+        problems.push(`${at}: a directory does not belong in a project directory`);
+        continue;
+      }
+      if (file.endsWith(PICTURE_EXT)) {
+        if (!files.includes(file.slice(0, -PICTURE_EXT.length) + RECORD_EXT)) problems.push(`${at}: no announcement ${file.slice(0, -PICTURE_EXT.length)}${RECORD_EXT} next to the picture`);
+        continue;
+      }
+      if (!file.endsWith(RECORD_EXT)) {
+        problems.push(`${at}: only announcements and their pictures belong in ${ROOT}/${project}/`);
+        continue;
+      }
+      const path = join3(dir, file);
+      let record;
+      try {
+        record = JSON.parse(readFileSync(path, "utf8"));
+      } catch (err) {
+        problems.push(`${at}: not JSON: ${err.message}`);
+        continue;
+      }
+      const stem = file.slice(0, -RECORD_EXT.length);
+      const pictureFile = `${stem}${PICTURE_EXT}`;
+      const picture = files.includes(pictureFile) ? readFileSync(join3(dir, pictureFile)) : null;
+      records.push({ at, project, stem, path, record, picture });
+    }
+  }
+  return { records, problems };
+}
+function readOwnership(root) {
+  let text2;
+  try {
+    text2 = readFileSync(join3(root, FILE), "utf8");
+  } catch (err) {
+    return { error: err.code === "ENOENT" ? MISSING : `${FILE}: not readable: ${err.code || err.message}` };
+  }
+  return parse(text2);
+}
+function ownershipProblems(root, records) {
+  const { names: names2, error } = readOwnership(root);
+  if (error) return [error];
+  const problems = [];
+  const unheld = /* @__PURE__ */ new Set();
+  for (const r of records) {
+    if (!names2.has(r.project)) {
+      if (!unheld.has(r.project)) problems.push(recordProblem(names2, r.project, r.record?.repository_id));
+      unheld.add(r.project);
+      continue;
+    }
+    const id = r.record?.repository_id;
+    if (!Number.isSafeInteger(id)) continue;
+    const p = recordProblem(names2, r.project, id);
+    if (p) problems.push(`${r.at}: ${p}`);
+  }
+  return problems;
+}
+function check(root, { cue, vet: vet2 = vetFiles2 } = {}) {
+  const { records, problems } = readTree(root);
+  for (const r of records) for (const p of placeProblems(r.project, r.stem, r.record, r.picture)) problems.push(`${r.at}: ${p}`);
+  const known = records.filter((r) => KINDS.includes(r.record?.kind));
+  if (known.length && vet2(cue, known.map((r) => r.path), VERSION_DEFINITION).length) {
+    for (const r of known) {
+      const errors = vet2(cue, [r.path], VERSION_DEFINITION);
+      if (errors.length) problems.push(`${r.at}: ${VERSION_DEFINITION}:
+${errors.map((e) => `    ${e}`).join("\n")}`);
+    }
+  }
+  const projects = [...new Set(records.map((r) => r.project))];
+  problems.push(...ownershipProblems(root, records));
+  return { problems, records: records.length, projects: projects.length };
+}
+
+// scripts/link.mjs
+import { readFileSync as readFileSync2 } from "node:fs";
+import { resolve } from "node:path";
+
+// scripts/github.mjs
+var APIError = class extends Error {
+  constructor(message, status, body) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+};
+var TRANSIENT = /* @__PURE__ */ new Set([500, 502, 503, 504]);
+var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+function client(token, { env = process.env, wait = sleep, opaque = false } = {}) {
+  const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
+  const graphqlURL = env.GITHUB_GRAPHQL_URL || `${api}/graphql`;
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "octomation-changelog-action",
+    ...token ? { Authorization: `Bearer ${token}` } : {}
+  };
+  const send = async (url, init) => {
+    const retry = init.method === "GET";
+    for (let attempt = 1; ; attempt++) {
+      let res;
+      try {
+        res = await fetch(url, { ...init, signal: AbortSignal.timeout(6e4) });
+      } catch (err) {
+        if (!retry || attempt >= 3) throw new APIError(`${init.method} ${url}: ${err.message}`, 0);
+        await wait(1e3 * attempt);
+        continue;
+      }
+      if (retry && TRANSIENT.has(res.status) && attempt < 3) {
+        await wait(1e3 * attempt);
+        continue;
+      }
+      return res;
+    }
+  };
+  const rest = async (method, path, body) => {
+    const res = await send(`${api}${path}`, {
+      method,
+      headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
+      body: body ? JSON.stringify(body) : void 0
+    });
+    if (res.status === 404 && method === "GET") return null;
+    const text2 = await res.text();
+    if (!res.ok) throw new APIError(opaque ? `${method} ${path}: ${res.status}` : `${method} ${path}: ${res.status} ${text2.slice(0, 500)}`, res.status, text2);
+    if (!text2) return null;
+    try {
+      return JSON.parse(text2);
+    } catch {
+      throw new APIError(opaque ? `${method} ${path}: ${res.status}, not JSON` : `${method} ${path}: ${res.status}, not JSON: ${text2.slice(0, 200)}`, res.status, text2);
+    }
+  };
+  const graphql = async (query, variables) => {
+    const res = await send(graphqlURL, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ query, variables })
+    });
+    const text2 = await res.text();
+    let json;
+    try {
+      json = JSON.parse(text2);
+    } catch {
+      throw new APIError(opaque ? `graphql: ${res.status}, not JSON` : `graphql: ${res.status} ${text2.slice(0, 500)}`, res.status, text2);
+    }
+    if (!res.ok || json.errors) {
+      const types = (json.errors || []).map((e) => e.type).filter(Boolean).join(", ");
+      const err = new APIError(opaque ? `graphql: ${res.status}${types ? ` ${types}` : ""}` : `graphql: ${res.status} ${JSON.stringify(json.errors || json).slice(0, 1e3)}`, res.status, text2);
+      err.graphql = json.errors || [];
+      throw err;
+    }
+    return json.data;
+  };
+  return { rest, graphql };
+}
 
 // scripts/gate.mjs
 var VARIABLE = "PUB_CHANGELOG";
@@ -734,11 +846,11 @@ var MERGE = 'if type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all
 function registration({ catalog, repository, first = false }) {
   const org = orgOf(catalog);
   const id = `id="$(gh api repos/${repository} -q .id)"`;
-  const check2 = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg id "$id" '.[$id] != null'`;
+  const check3 = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg id "$id" '.[$id] != null'`;
   if (first) {
-    return `${id} && cid="$(gh api repos/${catalog} -q .id)" && v="$(jq -cn --arg id "$id" --arg r ${repository} '{($id): $r}')" && gh api -X POST orgs/${org}/actions/variables -f name=${VARIABLE} -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" && ${check2}`;
+    return `${id} && cid="$(gh api repos/${catalog} -q .id)" && v="$(jq -cn --arg id "$id" --arg r ${repository} '{($id): $r}')" && gh api -X POST orgs/${org}/actions/variables -f name=${VARIABLE} -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" && ${check3}`;
   }
-  return `${id} && v="$(gh variable get ${VARIABLE} --org ${org})" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r ${repository} '${MERGE}')" && gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" && ${check2}`;
+  return `${id} && v="$(gh variable get ${VARIABLE} --org ${org})" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r ${repository} '${MERGE}')" && gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" && ${check3}`;
 }
 var sharing = (catalog) => `gh api -X PUT orgs/${orgOf(catalog)}/actions/variables/${VARIABLE}/repositories/$(gh api repos/${catalog} -q .id)`;
 async function admitted({ rest, catalog, repository, repositoryId }) {
@@ -784,7 +896,7 @@ async function admitted({ rest, catalog, repository, repositoryId }) {
 
 // scripts/neighbors.mjs
 var pairOf = (link2) => `${link2.type} ${link2.showcase.toLowerCase()}`;
-async function neighborsOf(text2, { catalog, cue, check: check2 = vet }) {
+async function neighborsOf(text2, { catalog, cue, check: check3 = vet }) {
   const raw = String(text2 ?? "").trim();
   if (!raw) return { neighbors: [], dropped: [] };
   let links;
@@ -798,7 +910,7 @@ async function neighborsOf(text2, { catalog, cue, check: check2 = vet }) {
     if (!link2 || typeof link2 !== "object" || Array.isArray(link2)) throw new UsageError(`links[${i}] is not a JSON object`);
   }
   if (!links.length) return { neighbors: [], dropped: [] };
-  const problems = check2(await cue(), JSON.stringify(links), NEIGHBORS_DEFINITION);
+  const problems = check3(await cue(), JSON.stringify(links), NEIGHBORS_DEFINITION);
   if (problems.length) throw new UsageError(`links does not pass ${NEIGHBORS_DEFINITION} of schema/hugs/:
 ${problems.join("\n")}`);
   const own = String(catalog).toLowerCase();
@@ -924,7 +1036,7 @@ async function readRecord(rest, catalog, project, file, head) {
     return { bytes, record: null };
   }
 }
-async function readOwnership(rest, catalog, head) {
+async function readOwnership2(rest, catalog, head) {
   let bytes;
   try {
     bytes = await fileAt(rest, catalog, FILE, head);
@@ -1088,7 +1200,7 @@ ${bytes.toString("utf8").trimEnd()}`);
     if (gate.status !== "admitted") refuse2(gate.reason);
     log(`${catalog} admits ${caller}`);
     if (gate.notice && attempt === 1) warn(gate.notice, { title: VARIABLE, command: gate.command });
-    const names2 = await readOwnership(cat.rest, catalog, head);
+    const names2 = await readOwnership2(cat.rest, catalog, head);
     const files = await projectFiles(cat.rest, catalog, head, project);
     const line2 = names2.get(project);
     let ownership = null;
@@ -1169,7 +1281,7 @@ var LINK_SPACE = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/u;
 var linkSlogan = (s) => typeof s === "string" && s !== "." && [...s].length <= MAX_SLOGAN && /^\S/.test(s) && /\S$/.test(s) && !/\s{2}/.test(s) && !/[\p{Cc}\u2028\u2029]/u.test(s) && !/[^.]\.$/.test(s) && !LINK_SPACE.test(s);
 function readText(path) {
   try {
-    return readFileSync(path, "utf8");
+    return readFileSync2(path, "utf8");
   } catch (err) {
     if (err.code === "ENOENT" || err.code === "EISDIR") return null;
     throw err;
@@ -1208,15 +1320,15 @@ async function link(opts, deps = {}) {
 }
 
 // scripts/prepare.mjs
-import { readFileSync as readFileSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join3, resolve as resolve2 } from "node:path";
+import { join as join4, resolve as resolve2 } from "node:path";
 var refuse3 = (message) => {
   throw new RefusedError(message);
 };
 function readFile(path) {
   try {
-    return readFileSync2(path);
+    return readFileSync3(path);
   } catch (err) {
     if (err.code === "ENOENT" || err.code === "EISDIR") return null;
     throw err;
@@ -1291,17 +1403,17 @@ ${bytes.trimEnd()}`);
       log(`${catalog}: ${s.message}`);
     }
   } else log(`${FILE} is not checked: no catalog-repository`);
-  const bodyFile = opts.bodyFile || join3(tmpdir3(), `changelog-action-${project}-${tag}.md`);
+  const bodyFile = opts.bodyFile || join4(tmpdir3(), `changelog-action-${project}-${tag}.md`);
   writeFileSync3(bodyFile, note2.body);
   return { title: note2.title, body: note2.body, bodyFile, path: recordPath(project, stem), project, record };
 }
 
 // scripts/action.mjs
-var VERSION = JSON.parse(readFileSync3(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = JSON.parse(readFileSync4(new URL("../package.json", import.meta.url), "utf8")).version;
 var input = (name, env) => (env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] || "").trim();
 var escape = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 var OUTPUTS = ["decision", "changed", "commit", "path", "project", "title", "body-file", "link"];
-var COMMANDS = ["publish", "check", "link"];
+var COMMANDS = ["publish", "check", "link", "vet"];
 var tagOf = (env) => input("tag", env) || input("source-tag", env);
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return;
@@ -1325,7 +1437,7 @@ var boolean = (name, env) => {
   if (!["true", "false"].includes(v)) throw new UsageError(`${name} must be true or false, not ${v}`);
   return v === "true";
 };
-async function check(env, deps, writtenBy, notes) {
+async function check2(env, deps, writtenBy, notes) {
   const tag = tagOf(env);
   if (!tag) throw new UsageError("the action needs the input: tag");
   const out = await prepare(
@@ -1343,7 +1455,7 @@ async function check(env, deps, writtenBy, notes) {
       githubToken: input("github-token", env),
       catalog: input("catalog-repository", env),
       writtenBy,
-      bodyFile: join4(env.RUNNER_TEMP || tmpdir4(), `changelog-action-${tag}.md`)
+      bodyFile: join5(env.RUNNER_TEMP || tmpdir4(), `changelog-action-${tag}.md`)
     },
     deps
   );
@@ -1401,7 +1513,15 @@ async function main(env = process.env, deps = {}) {
   deps = { ...deps, warn: notes.warn };
   try {
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be ${COMMANDS.join(" or ")}, not ${command}`);
-    if (command === "check") return await check(env, deps, writtenBy, notes);
+    if (command === "check") return await check2(env, deps, writtenBy, notes);
+    if (command === "vet") {
+      const root = resolve3(env.GITHUB_WORKSPACE || ".", input("path", env) || ".");
+      const result = check(root, { cue: deps.cue || await ensureCue({ env }) });
+      if (result.problems.length) throw new RefusedError(result.problems.join("\n"));
+      writeOutputs({ decision: "pass", changed: false }, env);
+      console.log(`changelog: ${result.records} records, ${result.projects} projects`);
+      return 0;
+    }
     if (command === "link") return await linkStep(env, deps, notes);
     const missing = ["token", "catalog-repository"].filter((n) => !input(n, env));
     if (!tagOf(env)) missing.push("tag");
@@ -1436,7 +1556,7 @@ async function main(env = process.env, deps = {}) {
   } catch (err) {
     console.log(`::error::${escape(err.message)}`);
     summarize(env, notes);
-    if (command === "check" && err instanceof RefusedError) writeOutputs({ decision: "refuse", changed: false }, env);
+    if (command === "vet" || command === "check" && err instanceof RefusedError) writeOutputs({ decision: "refuse", changed: false }, env);
     return err instanceof UsageError ? 2 : 1;
   }
 }

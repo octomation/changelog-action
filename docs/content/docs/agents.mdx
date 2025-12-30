@@ -1,0 +1,37 @@
+---
+title: For coding agents
+description: How a coding agent formats release notes, checks slogan and picture limits before tagging and wires changelog-action in cd.hub.yml.
+stop_if:
+  - condition: "The changelog repository refuses publication because `PUB_CHANGELOG` has no key for the source repository ID."
+    action: "Stop and present the printed `gh api` command to an organization owner of the changelog showcase."
+  - condition: "A release note heading does not match `# vX.Y.Z — Slogan.` or its slogan exceeds 48 characters."
+    action: "Rewrite the H1 heading before tagging so `command: check` in `cd.yml` and the post-release announcement both pass."
+  - condition: "An announcement for the same tag already exists in `history/<project>/` from a different commit SHA."
+    action: "Stop immediately; published announcements are frozen — cut a new patch tag or ask the changelog owner if manual intervention is required."
+  - condition: "Any edit would raise `<!-- hub:changelog v1 -->` or `# hub:publish:changelog v1` above `v1`."
+    action: "Stop immediately; hub markers stay `v1` permanently."
+---
+
+Read <RepoFile path="AGENTS.md" /> and <RepoFile path="skills/changelog-action/SKILL.md" /> before editing release notes or `.github/workflows/`. Every page of this site publishes its Markdown twin (`index.md`) and JSON record (`index.json`) next to the HTML address, listed in `/llms.txt`.
+
+## Preview an announcement locally
+
+Verify that `docs/content/changelog/vX.Y.Z.md` (`# vX.Y.Z — Slogan.`, slogan at most 48 characters) and `docs/public/thumb.png` (`2400×1260` or `1200×630`, at most 2 MiB) satisfy `#ChangelogVersion` before creating a tag:
+
+<Pinned>
+
+```sh
+npx --yes github:octomation/changelog-action#vX.Y.Z preview --root . --catalog-repository octolab/changelog
+```
+
+</Pinned>
+
+## Invariants to preserve
+
+- **Check before release, announce after links.** `cd.yml` runs `command: check` before `gh release create` to extract the verified release title and body; `cd.hub.yml` runs the announcement job after `needs: [ tag, links ]` so every sibling showcase link is recorded in `neighbors`.
+- **No manual backfilling of manual records.** Announcements with `written_by: "manual"` keep `neighbors: []`.
+- **Markers stay `v1`.** Never raise `v1` on any hub block or workflow region.
+
+## When to stop and ask
+
+<StopIf rules={metadata.stop_if} />

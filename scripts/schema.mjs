@@ -1,5 +1,5 @@
-// The contract, schema/hugs/: a copy of the package of the Hugs contract,
-// octolab/hugs schema/, kept without a change. Its checks run with the cue
+// The CUE assets of the pinned Hugs package, shipped beside the bundle.
+// Its checks run with the cue
 // of cue.mjs: the announcement files of a changelog repository, the text of
 // one announcement or link, the links of the neighbours.
 
@@ -10,7 +10,11 @@ import { fileURLToPath } from 'node:url'
 
 import { cueVet } from './cue.mjs'
 
-export const SCHEMA_DIR = fileURLToPath(new URL('../schema/hugs/', import.meta.url))
+export const SCHEMA_DIR = fileURLToPath(
+  typeof HUGS_BUNDLED !== 'undefined' && HUGS_BUNDLED
+    ? new URL('../schema/hugs/', import.meta.url)
+    : new URL('.', import.meta.resolve('@octolab/hugs/schema/core.cue')),
+)
 
 // SCHEMA is every file of the package, in a stable order.
 export const SCHEMA = readdirSync(SCHEMA_DIR)

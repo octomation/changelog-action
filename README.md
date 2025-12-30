@@ -2,7 +2,7 @@
 
 This GitHub Action announces stable releases in a changelog repository you choose. It writes one announcement to `history/<project>/<day>-<tag>.json` and saves the project’s picture alongside it in a single commit signed by GitHub. Hugs builds the changelog feed from those announcements.
 
-The form is the contract of Hugs, number 1: one CUE package, `schema/` of [octolab/hugs](https://github.com/octolab/hugs), kept here unchanged in [`schema/hugs/`](schema/hugs/). The action checks every announcement against `#ChangelogVersion` before writing it. An announcement holds facts only, never the address of a page or a command. For the other channels of the same release, `command: link` gives the link of the changelog channel, `#ChangelogRef`.
+The form is the contract of Hugs, number 1: one CUE package, `schema/` of [octolab/hugs](https://github.com/octolab/hugs), kept here unchanged in [`dist/schema/hugs/`](dist/schema/hugs/). The action checks every announcement against `#ChangelogVersion` before writing it. An announcement holds facts only, never the address of a page or a command. For the other channels of the same release, `command: link` gives the link of the changelog channel, `#ChangelogRef`.
 
 📚 The documentation is at <https://changelog-action.octolab.org/>: a quick start, the guides, the reference and the changelog.
 

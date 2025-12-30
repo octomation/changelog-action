@@ -60,7 +60,7 @@ The public origin in metadata comes from `SITE_URL` (see `site.mjs`). Internal l
 
 The newest release's changelog card says `LATEST`, the landing’s pill “Latest release” and its release band “THE LATEST RELEASE”; the release commit of the next version moves them to it, as AGENTS.md describes for every release.
 
-The guides restate the action’s contract: when an input, an output, a decision or a message changes in `action.yml`, `schema/hugs/` or `scripts/`, change the page that quotes it, and the illustrations in `components/changelog.jsx` that show it.
+The guides restate the action’s contract: when an input, an output, a decision or a message changes in `action.yml`, `dist/schema/hugs/` or `scripts/`, change the page that quotes it, and the illustrations in `components/changelog.jsx` that show it.
 
 ## The picture
 

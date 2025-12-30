@@ -130,7 +130,7 @@ test('check drops from the card what the schema would refuse, with a warning, as
   try {
     assert.equal(r.code, 0)
     const log = r.logs.join('\n')
-    assert.match(log, /^::warning title=changelog-action::.*the emoji ℹ️ .* is not one the schema takes/m)
+    assert.match(log, /^::warning title=changelog-action::.*does not start with an emoji the schema takes/m)
     assert.match(log, /^::warning title=changelog-action::.*is not a plain https URL with a host/m)
     assert.match(log, /"url": null/)
   } finally {

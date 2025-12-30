@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { main } from '../scripts/action.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
 import { decide, MERGE, registration, registryOf, sharing } from '../scripts/gate.mjs'
-import { cardOf, checkPicture, frontMatter, heading, readNote, sloganOf } from '../scripts/note.mjs'
+import { checkPicture, frontMatter, heading, readNote, sloganOf } from '../scripts/note.mjs'
 import { canonical, matchesKey, releaseRecord, repositoryKind, toSecond } from '../scripts/record.mjs'
 import { vet } from '../scripts/schema.mjs'
 import { png } from './fake.mjs'
@@ -48,14 +48,6 @@ test('picture: a PNG of 2400x1260 or 1200x630, at most 2 MiB', () => {
   assert.match(checkPicture(png(1733, 908))[0], /is not 2400x1260 or 1200x630/)
   assert.match(checkPicture(png(2400, 1260, 2 * 1024 * 1024 + 1))[0], /larger than 2 MiB/)
   assert.deepEqual(checkPicture(Buffer.from('GIF89a')), ['not a PNG'])
-})
-
-test('card: the first grapheme when it is an emoji', () => {
-  assert.deepEqual(cardOf('📣 Publishes the announcement of a release.'), { emoji: '📣', about: 'Publishes the announcement of a release.' })
-  assert.deepEqual(cardOf('👨‍🚀 Kamil'), { emoji: '👨‍🚀', about: 'Kamil' })
-  assert.deepEqual(cardOf('🗃️ Exports'), { emoji: '🗃️', about: 'Exports' })
-  assert.deepEqual(cardOf('Plain'), { emoji: null, about: 'Plain' })
-  assert.deepEqual(cardOf(null), { emoji: null, about: null })
 })
 
 test('matchesKey takes the key of any day, and the whole key only', () => {
@@ -335,14 +327,6 @@ test('plainURL is #URL of the schema, read by the URL parser', async () => {
   for (const u of bad.filter(Boolean)) assert.notDeepEqual(vet(cue, record(u), '#ChangelogVersion'), [], u)
 })
 
-test('card: a keycap is text, not an emoji; a control character drops the text', async () => {
-  const { emojiFits } = await import('../scripts/note.mjs')
-  assert.deepEqual(cardOf('#️⃣ Numbers.'), { emoji: null, about: '#️⃣ Numbers.' })
-  assert.equal(emojiFits('#️⃣'), false)
-  assert.equal(emojiFits('!'), false)
-  assert.deepEqual(cardOf('📣 Bell \u0007 here.'), { emoji: null, about: null, unreadable: true })
-})
-
 test('the cards the writers have on GitHub today give records that pass', async () => {
   const { cardFrom } = await import('../scripts/publish.mjs')
   const cue = await ensureCue()
@@ -370,7 +354,7 @@ test('the cards the writers have on GitHub today give records that pass', async 
 // the cases of the shared specification of the hubs: the kind, and the pair
 // field + class of its diagnostic, which is what the specification compares
 test('the kind of a repository follows the shared cases of the topics', () => {
-  const spec = JSON.parse(readFileSync(new URL('./fixtures/spec/topics.json', import.meta.url), 'utf8'))
+  const spec = JSON.parse(readFileSync(new URL(import.meta.resolve('@octolab/hugs/fixtures/topics.json')), 'utf8'))
   assert.ok(spec.cases.length > 30)
   for (const c of spec.cases) {
     const r = repositoryKind(c.input.topics, c.input.is_template)

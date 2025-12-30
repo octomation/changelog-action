@@ -355,15 +355,15 @@ test('unrelated GraphQL failures are propagated even when main moved', async () 
   assert.equal(w.commits.length, 0)
 })
 
-test('an emoji the schema would refuse is dropped with a warning, and spaces collapse', async () => {
+test('shared fields keep a non-emoji prefix as text and collapse spaces', async () => {
   const w = world({ repo: { id: CALLER_ID, full_name: CALLER, description: 'ℹ️ Two  spaces here.', homepage: 'http://insecure.example/' } })
   const { result, warnings } = run(w)
   await result
   const record = JSON.parse(Buffer.from(w.commits[0].fileChanges.additions[0].contents, 'base64').toString('utf8'))
   assert.equal(record.project.emoji, null)
-  assert.equal(record.project.about, 'Two spaces here.')
+  assert.equal(record.project.about, 'ℹ️ Two spaces here.')
   assert.equal(record.project.url, null)
-  assert.match(warnings[0], /is not one the schema takes/)
+  assert.match(warnings[0], /does not start with an emoji the schema takes/)
 })
 
 test('an unknown kind is a usage error', async () => {
@@ -438,10 +438,14 @@ test('the project input must be kebab-case', async () => {
 })
 
 test('schema/hugs/ is the package of the contract, the files the action vets with', () => {
-  const files = readdirSync(new URL('../schema/hugs/', import.meta.url)).sort()
+  const files = readdirSync(new URL('../dist/schema/hugs/', import.meta.url)).sort()
   assert.deepEqual(files, ['brew.cue', 'changelog.cue', 'core.cue', 'install.cue', 'schema.cue', 'skills.cue', 'vanity.cue'])
   assert.equal(SCHEMA.length, files.length)
-  for (const f of files) assert.match(readFileSync(new URL(`../schema/hugs/${f}`, import.meta.url), 'utf8'), /^package hugs$/m)
+  for (const file of files) {
+    const shipped = readFileSync(new URL(`../dist/schema/hugs/${file}`, import.meta.url))
+    const source = readFileSync(new URL(import.meta.resolve(`@octolab/hugs/schema/${file}`)))
+    assert.deepEqual(shipped, source, file)
+  }
 })
 
 test('a second repository, admitted too, cannot announce under a name ownership.yml gives to another', async () => {

@@ -60,7 +60,7 @@ To seed the file of a changelog that has announcements, write one line for each 
 
 ## The contract
 
-Announcements follow `#ChangelogVersion` of the contract of Hugs, the package `schema/` of [octolab/hugs](https://github.com/octolab/hugs), which the action keeps unchanged in `schema/hugs/`. Every key is required, `null` where the announcement has nothing to say; a URL is https with a host name and the plain characters only; an emoji holds no ASCII. An announcement holds facts only, never the address of a page or a command. [The announcement](/record/) has the fields.
+Announcements follow `#ChangelogVersion` of the contract of Hugs, the package `schema/` of [octolab/hugs](https://github.com/octolab/hugs), which the action keeps unchanged in `dist/schema/hugs/`. Every key is required, `null` where the announcement has nothing to say; a URL is https with a host name and the plain characters only; an emoji holds no ASCII. An announcement holds facts only, never the address of a page or a command. [The announcement](/record/) has the fields.
 
 ## The check
 
@@ -81,7 +81,7 @@ It installs `bin/`, `schema/`, `scripts/` and `examples/`, and the command `chan
 
 `changelog-action check [--root DIR]` checks the announcements under `DIR/history/`, the current directory by default:
 
-- each `history/<project>/<day>-<key>.json` against `#ChangelogVersion` of `schema/hugs/`, with cue v0.18.0: the one on `PATH`, or the pinned release downloaded and checked by its sha256;
+- each `history/<project>/<day>-<key>.json` against `#ChangelogVersion` of `dist/schema/hugs/`, with cue v0.18.0: the one on `PATH`, or the pinned release downloaded and checked by its sha256;
 - `history/` holds a directory for each project, and a project directory holds announcements and their pictures, nothing else;
 - the directory is `project.name`, the file name `<UTC day of published_at>-<key>`, the key being the tag, the milestone or `revived`;
 - `thumb` is `<day>-<key>.png` exactly when the picture is there, and the picture is a PNG of 2400×1260 or 1200×630, at most 2 MiB;

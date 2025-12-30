@@ -22,6 +22,7 @@ const refuse = (message) => {
 
 // oneLine collapses every run of whitespace to one space: the schema keeps
 // one-line texts with single spaces.
+const LINE_BREAKERS = /[\p{Cc}\u2028\u2029]/u
 export const oneLine = (s) => s.replace(/\s+/g, ' ').trim()
 
 // frontMatter reads the flat `key: value` lines between the leading `---`
@@ -132,32 +133,4 @@ export function checkPicture(bytes) {
     errors.push(`${width}x${height} is not ${PICTURE_SIZES.map(([w, h]) => `${w}x${h}`).join(' or ')}`)
   }
   return errors
-}
-
-// emojiFits tells whether the schema takes an emoji: at most 8 code points,
-// no ASCII, letters, digits, spaces or controls (ℹ️ is a letter to Unicode,
-// the keycap #️⃣ holds an ASCII #).
-export const emojiFits = (e) => [...e].length <= 8 && !/[\x00-\x7f\p{L}\p{N}\p{Z}\p{Cc}]/u.test(e)
-
-// LINE_BREAKERS are what the schema keeps out of one-line texts besides runs
-// of whitespace, which oneLine collapses.
-const LINE_BREAKERS = /[\p{Cc}\u2028\u2029]/u
-
-// cardOf reads the card of a project from the description of its repository,
-// "<emoji> <text>": the emoji is the first grapheme when it is a pictograph.
-// dropped is an emoji the schema would refuse, left out of the card;
-// unreadable is a description with a control character, left out whole.
-export function cardOf(description) {
-  // a control character that is not whitespace stays after oneLine: the
-  // schema refuses it, so the card goes without the text
-  const text = oneLine(description ?? '')
-  if (!text) return { emoji: null, about: null }
-  if (LINE_BREAKERS.test(text)) return { emoji: null, about: null, unreadable: true }
-  const [first] = new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)
-  const grapheme = first.segment
-  if (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(grapheme)) {
-    const about = text.slice(grapheme.length).trim() || null
-    return emojiFits(grapheme) ? { emoji: grapheme, about } : { emoji: null, about, dropped: grapheme }
-  }
-  return { emoji: null, about: text }
 }

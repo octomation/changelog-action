@@ -14,7 +14,8 @@ import { admitted, VARIABLE } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
 import { neighborsOf } from './neighbors.mjs'
 import { FILE as OWNERSHIP, heldBy, MISSING, parse as parseOwnership, serialize } from './ownership.mjs'
-import { cardOf, checkPicture, readNote } from './note.mjs'
+import { describe, homepage } from '@octolab/hugs'
+import { checkPicture, readNote } from './note.mjs'
 import {
   canonical, kindOf, matchesKey, NAME, picturePath, plainURL, PRERELEASE, RECORD_EXT, recordPath, releaseRecord, repositoryKind, ROOT, STABLE, toSecond, TYPE,
 } from './record.mjs'
@@ -203,13 +204,17 @@ async function otherHolder(rest, catalog, head, files, project, id) {
 // cardFrom reads the card of a project from its repository on GitHub: what
 // the schema would refuse is left out with a warning, never refused.
 export function cardFrom(repo, caller, warn) {
-  const card = cardOf(repo.description)
-  if (card.unreadable) warn(`${caller}: the description on GitHub holds a control character; the card goes without it`)
-  else if (card.dropped) warn(`${caller}: the emoji ${card.dropped} of the description is not one the schema takes; the card goes without one`)
-  else if (!card.emoji) warn(`${caller}: the description on GitHub does not start with an emoji; the card goes without one`)
-  const homepage = repo.homepage || ''
-  if (homepage && !plainURL(homepage)) warn(`${caller}: the website ${JSON.stringify(homepage)} is not a plain https URL with a host; the card goes without one`)
-  return { emoji: card.emoji, about: card.about, url: plainURL(homepage) ? homepage : null }
+  const card = describe(repo.description)
+  for (const { field, code } of card.diagnostics) {
+    if (field === 'project.emoji') warn(`${caller}: the description on GitHub does not start with an emoji the schema takes; the card goes without one`)
+    if (code === 'not-a-line') warn(`${caller}: the description on GitHub holds a control character; the card goes without its text`)
+  }
+  const site = homepage(repo.homepage)
+  const url = plainURL(site.url) ? site.url : null
+  if (site.diagnostics.length || (site.url && !url)) {
+    warn(`${caller}: the website ${JSON.stringify(repo.homepage)} is not a plain https URL with a host; the card goes without one`)
+  }
+  return { emoji: card.emoji, about: card.about, url }
 }
 
 // WHY_KIND says what a form error of the kind asks of the repository.

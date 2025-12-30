@@ -38,7 +38,7 @@ after(() => temps.forEach((d) => rmSync(d, { recursive: true, force: true })))
 // repository's code, with package.json of that version
 const action = (() => {
   const dir = temp('action')
-  for (const d of ['bin', 'scripts', 'schema']) cpSync(join(ROOT, d), join(dir, d), { recursive: true })
+  cpSync(join(ROOT, 'dist'), join(dir, 'dist'), { recursive: true })
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...pkg, version: V }, null, 2))
   return dir
@@ -704,7 +704,7 @@ test('a job that needs the job changelog stays, and the job of the action itself
   assert.equal(r.code, 0, r.err + r.out)
   assert.match(readFileSync(file, 'utf8'), /\n {2}notify:\n {4}needs: \[ changelog \]\n/)
 
-  const self = project({ 'action.yml': readFileSync(join(ROOT, 'action.yml'), 'utf8'), 'scripts/action.mjs': '', 'scripts/link.mjs': '', '.github/workflows/cd.yml': PUBLISHER }, 'https://github.com/octomation/changelog-action.git')
+  const self = project({ 'action.yml': readFileSync(join(ROOT, 'action.yml'), 'utf8'), 'dist/scripts/action.mjs': '', 'scripts/link.mjs': '', '.github/workflows/cd.yml': PUBLISHER }, 'https://github.com/octomation/changelog-action.git')
   const s = connect(self, CATALOG)
   assert.equal(s.code, 0, s.err + s.out)
   const cd = tree(self)['.github/workflows/cd.yml']

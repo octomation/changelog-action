@@ -132,7 +132,7 @@ One commit on `main` of the changelog repository, signed by GitHub, with `histor
 
 ## cue
 
-The action checks the announcement and the input `links` with cue v0.18.0 and the package `schema/hugs/`. It uses `cue` on `PATH` when it is that version; otherwise it downloads the release for Linux or macOS, on amd64 or arm64, and checks it against the pinned sha256. Other platforms are refused.
+The action checks the announcement and the input `links` with cue v0.18.0 and the package `dist/schema/hugs/`. It uses `cue` on `PATH` when it is that version; otherwise it downloads the release for Linux or macOS, on amd64 or arm64, and checks it against the pinned sha256. Other platforms are refused.
 
 ## changelog-action check
 

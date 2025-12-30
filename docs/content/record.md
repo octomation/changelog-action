@@ -5,7 +5,7 @@ description: The announcement changelog-action writes — its path, its fields, 
 
 # The announcement
 
-One announcement is one file, `history/<project>/<day>-<key>.json` in a changelog repository, with its picture `<day>-<key>.png` next to it. The form is the contract of Hugs, number 1: the package `schema/` of [octolab/hugs](https://github.com/octolab/hugs), kept unchanged in the action's [`schema/hugs/`](https://github.com/octomation/changelog-action/tree/main/schema/hugs). The action checks every announcement against `#ChangelogVersion` before writing it. An announcement holds facts only, never the address of a page or a command.
+One announcement is one file, `history/<project>/<day>-<key>.json` in a changelog repository, with its picture `<day>-<key>.png` next to it. The form is the contract of Hugs, number 1: the package `schema/` of [octolab/hugs](https://github.com/octolab/hugs), kept unchanged in the action's [`dist/schema/hugs/`](https://github.com/octomation/changelog-action/tree/main/dist/schema/hugs). The action checks every announcement against `#ChangelogVersion` before writing it. An announcement holds facts only, never the address of a page or a command.
 
 ## A release
 
@@ -113,7 +113,7 @@ A changelog repository writes milestones and revivals by hand, with `written_by:
 Vet an announcement with `#ChangelogVersion` and every file of the package:
 
 ```sh
-cue vet -c -d '#ChangelogVersion' schema/hugs/*.cue history/reminders/2026-12-03-v0.1.1.json
+cue vet -c -d '#ChangelogVersion' dist/schema/hugs/*.cue history/reminders/2026-12-03-v0.1.1.json
 ```
 
 What CUE cannot see, a changelog repository checks across its announcements with [`changelog-action check`](/changelog-repository/#the-check), which also vets each one:

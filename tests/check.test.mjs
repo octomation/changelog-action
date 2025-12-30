@@ -5,6 +5,7 @@
 // octolab/hugs schema/examples/, with a picture of the size the action takes.
 
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -203,14 +204,31 @@ test('changelog-action check: flags and exit codes', async () => {
 
 test('the package ships the check, its command, the contract and the example', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.deepEqual(pkg.files, ['bin/', 'examples/', 'schema/', 'scripts/'])
-  assert.equal(pkg.bin['changelog-action'], 'bin/changelog-action.mjs')
-  assert.ok(existsSync(new URL('../bin/changelog-action.mjs', import.meta.url)))
+  assert.deepEqual(pkg.files, ['dist/', 'examples/'])
+  assert.equal(pkg.bin['changelog-action'], 'dist/bin/changelog-action.mjs')
+  assert.ok(existsSync(new URL('../dist/bin/changelog-action.mjs', import.meta.url)))
   // a copy of the package checks the example on its own
   const root = mkdtempSync(join(tmpdir(), 'changelog-pkg-'))
   try {
     for (const f of [...pkg.files, 'package.json']) cpSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), join(root, f), { recursive: true })
-    assert.deepEqual(check(join(root, 'examples', 'changelog'), { cue }).problems, [])
+    const env = { ...process.env, CUE_BIN: cue }
+    const fixture = join(root, 'examples', 'changelog')
+    const run = () => spawnSync(process.execPath, [join(root, pkg.bin['changelog-action']), 'check', '--root', fixture], {
+      cwd: tmpdir(), encoding: 'utf8', env,
+    })
+    const valid = run()
+    assert.equal(valid.status, 0, valid.stderr)
+    assert.match(valid.stdout, /changelog: 2 records, 1 projects/)
+
+    const history = join(fixture, 'history', 'reminders')
+    const name = readdirSync(history).find((file) => file.endsWith('.json'))
+    const recordPath = join(history, name)
+    const invalidRecord = JSON.parse(readFileSync(recordPath, 'utf8'))
+    invalidRecord.project.emoji = 'ascii'
+    writeFileSync(recordPath, JSON.stringify(invalidRecord))
+    const invalid = run()
+    assert.equal(invalid.status, 1, invalid.stderr)
+    assert.match(invalid.stderr, /#ChangelogVersion/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -85,7 +85,8 @@ export function version(skill = join(HERE, '..')) {
 export function runner({ root, action, version: v }) {
   const dir = action ? resolve(action) : own(root) ? root : null
   if (dir) {
-    const bin = join(dir, 'bin/changelog-action.mjs')
+    const built = join(dir, 'dist/bin/changelog-action.mjs')
+    const bin = existsSync(built) ? built : join(dir, 'bin/changelog-action.mjs')
     if (!existsSync(bin)) throw new Usage(`${dir}: no bin/changelog-action.mjs; --action names a checkout of ${ACTION}`)
     const at = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version
     return { command: process.execPath, args: [bin], label: `node ${bin}`, version: at }

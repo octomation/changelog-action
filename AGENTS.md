@@ -1,12 +1,12 @@
 # Agent guide
 
-This repository is a publisher of release announcements. A project's release workflow calls the action after a stable release. The action writes one announcement of the release, `history/<project>/<day>-<tag>.json` with the project's picture `<day>-<tag>.png` next to it, into the changelog repository the caller names, a showcase of the Hugs family. Hugs builds its feed from the announcements. The form is the contract of Hugs, a copy of its package in `schema/hugs/`. Read this before changing anything.
+This repository is a publisher of release announcements. A project's release workflow calls the action after a stable release. The action writes one announcement of the release, `history/<project>/<day>-<tag>.json` with the project's picture `<day>-<tag>.png` next to it, into the changelog repository the caller names, a showcase of the Hugs family. Hugs builds its feed from the announcements. The form is the contract of Hugs, a copy of its package in `dist/schema/hugs/`. Read this before changing anything.
 
 ## Layout
 
 ```text
 action.yml              node24 action: the inputs and outputs of an announcement
-scripts/action.mjs      the entry point: inputs, outputs, step summary; command publish, check or link
+scripts/action.mjs      source of the action entry point: inputs, outputs, step summary; command publish, check or link
 scripts/attention.mjs   warnings and notices: annotations, and the block Needs attention of the summary
 scripts/publish.mjs     the publication through the GitHub API: release checks, announcement, hugs.json, gate and the line of the name in ownership.yml at each attempt, commit
 scripts/prepare.mjs     command check: the announcement a release would get, from the workspace, before the release exists; with catalog-repository, where its name stands in ownership.yml
@@ -20,9 +20,9 @@ scripts/note.mjs        what a project provides: the release note, the picture, 
 scripts/record.mjs      the announcement, its path, its URLs and its canonical bytes
 scripts/gate.mjs        PUB_CHANGELOG, {"<repository id>": "owner/repo"}: parsing, the decision by id, the command that admits a repository
 scripts/cue.mjs         cue v0.18.0, downloaded and checked by sha256; the same file in every hub action
-scripts/schema.mjs      schema/hugs/: the vet of announcements, links and neighbours
+scripts/schema.mjs      dist/schema/hugs/: the vet of announcements, links and neighbours
 scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
-schema/hugs/            the contract of Hugs, number 1: a copy of the package of octolab/hugs schema/, unchanged
+dist/schema/hugs/       the contract of Hugs, number 1: a copy of the package of octolab/hugs schema/, unchanged
 examples/changelog/     a changelog as the action writes it, rewritten by UPDATE_EXAMPLES=1 npm test
 examples/link.json      the link of the example release, #ChangelogRef, rewritten the same way
 skills/changelog-action/ the connection skill: SKILL.md, the AGENTS.md blocks, the templates of the jobs and the check, connect.mjs
@@ -37,7 +37,11 @@ docs/public/thumb.png   the picture of the project, rendered from docs/scripts/t
 .github/settings.json   the Pages domain, with HTTPS enforced; SHA pins required for actions
 ```
 
-The action has no npm dependencies and no build. The package (`files`) is `bin/`, `examples/`, `schema/` and `scripts/`: a changelog repository pins it and runs `changelog-action check`. The site in `docs/` has dependencies of its own, in `docs/package.json`; the action never loads them. Node 22 or later locally, with cue v0.18.0 on `PATH` (or `CUE_BIN` naming it); if it is missing, the tests download it like the action does.
+The action build uses npm development dependencies. The shipped package (`files`) contains `dist/` and `examples/`: a changelog repository pins it and runs `changelog-action check`. The site in `docs/` has dependencies of its own, in `docs/package.json`; the action never loads them. Node 22 or later locally, with cue v0.18.0 on `PATH` (or `CUE_BIN` naming it); if it is missing, the tests download it like the action does.
+
+## Update the shared record package
+
+Use the full commit SHA of a released Hugs revision to update the GitHub development dependency: `npm install --save-dev @octolab/hugs@git+https://github.com/octolab/hugs.git#<sha>`. Run `npm run build`, then `npm run check:dist` and the checks below. Commit the dependency and lockfile together with the complete generated `dist/` tree. The action and npm CLI read the committed bundle and the schema under `dist/schema/hugs/`. CI installs from the lockfile and compares all output paths and bytes.
 
 ## Checks
 
@@ -63,9 +67,9 @@ Every `uses:` in the workflows, and every other action in the skill's templates,
 
 ## The contract
 
-`schema/hugs/` is the contract of Hugs, number 1: a copy of the package of `octolab/hugs` `schema/`, every `*.cue` file byte for byte. It is the contract with every changelog repository, with every project, and with the other channel actions whose links an announcement keeps.
+`dist/schema/hugs/` is the contract of Hugs, number 1: a copy of the package of `octolab/hugs` `schema/`, every `*.cue` file byte for byte. It is the contract with every changelog repository, with every project, and with the other channel actions whose links an announcement keeps.
 
-- Change the contract in `octolab/hugs` and copy the entire CUE package here. Optional fields keep the contract number. Upgrade readers before publishers start writing those fields. A new required field or a change of meaning needs a new number.
+- Change the contract in `octolab/hugs`, update the dependency pin and rebuild here. Optional fields keep the contract number. Upgrade readers before publishers start writing those fields. A new required field or a change of meaning needs a new number.
 - An announcement passes `#ChangelogVersion`; the link of `command: link` passes `#ChangelogRef`; the input `links` passes `#Neighbors`. `publish` checks the announcement before the commit, and refuses to write into a changelog repository whose `hugs.json` is missing, of another type, or accepts an older contract than `CONTRACT` in `scripts/schema.mjs`.
 - An announcement holds facts, never the address of a page or a command: Hugs makes those from the facts and the configuration of the showcases.
 - The rules CUE cannot see live in `scripts/check.mjs`, and `publish` runs them on its announcement: never write a rule only in the prose.

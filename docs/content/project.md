@@ -44,7 +44,7 @@ The same file is the `og:image` of the project's site. Without it, or with a pic
 The description of the repository on GitHub, in the form `<emoji> <what it is>`, such as `📣 Publishes the announcement of a release.`, becomes the project's card: `project.emoji` and `project.about` in the announcement. The website of the repository becomes `project.url` when it is a plain https URL with a host name: no quotes, angle brackets, backslashes, spaces or user info. Without one, or with another form, left out with a warning, the name leads to the repository.
 
 - A description that does not start with an emoji gives a card without one, with a warning.
-- An emoji the schema does not take, one of more than 8 code points, one that holds an ASCII character, or one Unicode counts as a letter, such as ℹ️, is left out with a warning.
+- The emoji token must have at most eight code points and be followed by whitespace and text. If the first token fails the emoji rule, the announcement keeps it as part of the description and leaves `project.emoji` empty with a warning.
 - A description with a control character gives a card without its text, with a warning.
 
 The card is read at every release, so the announcement keeps the card as it was then.

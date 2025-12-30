@@ -41,7 +41,11 @@ The action build uses npm development dependencies. The shipped package (`files`
 
 ## Update the shared record package
 
-Use the full commit SHA of a released Hugs revision to update the GitHub development dependency: `npm install --save-dev @octolab/hugs@git+https://github.com/octolab/hugs.git#<sha>`. Run `npm run build`, then `npm run check:dist` and the checks below. Commit the dependency and lockfile together with the complete generated `dist/` tree. The action and npm CLI read the committed bundle and the schema under `dist/schema/hugs/`. CI installs from the lockfile and compares all output paths and bytes.
+The Hugs reader in `.github/actions/hugs/action.yml` checks `examples/changelog` in CI. Dependabot updates its SHA and version comment through the existing GitHub Actions configuration. The reader can advance ahead of the npm dependency when the package files have the same Git object IDs.
+
+After CI passes on that single-pin PR, `.github/workflows/hugs.yml` verifies the bot commit, current base, immutable release and signed tag. If the package changed, it rebuilds with the new SHA and checks the generated example records against the validator pinned by the changelog. Keep `UPDATE_EXAMPLES` unset. A job running the scripts from main validates the file list and dependency changes, then creates a signed child of the PR on a temporary branch. CI checks that commit by SHA. Main advances by fast-forward to the checked commit, or to the original PR commit for a reader-only change. This also makes the Dependabot commit reachable from main. A moved base or failed check stops the update. Rebase a stale Dependabot PR and let CI run again. Update the showcase reader before enabling a writer to emit new fields. Release the action separately.
+
+For a manual update, set the reader to the signed release commit and update the GitHub development dependency with its full SHA: `npm install --save-dev @octolab/hugs@git+https://github.com/octolab/hugs.git#<sha>`. Run `npm run build`, then `npm run check:dist` and the checks below. Commit the dependency and lockfile together with the complete generated `dist/` tree. The action and npm CLI read the committed bundle and the schema under `dist/schema/hugs/`. CI installs from the lockfile and compares all output paths and bytes.
 
 ## Checks
 

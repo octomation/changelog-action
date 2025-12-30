@@ -58,6 +58,8 @@ jobs:
         run: npm run check:dist
       - name: Run tests
         run: npm test
+      - name: Check the example with the Hugs reader
+        uses: ./.github/actions/hugs
 
   notify:
     name: Notifying

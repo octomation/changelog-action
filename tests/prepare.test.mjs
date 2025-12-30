@@ -3,7 +3,8 @@
 // schema of publish, with no changelog repository.
 
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -267,4 +268,27 @@ test('check without catalog-repository reads no changelog repository; a malforme
   } finally {
     bad.cleanup()
   }
+})
+
+test('the shipped action checks a release from another directory with its own CUE files', t => {
+  const root = workspace()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  cpSync(new URL('../dist/', import.meta.url), join(root, 'dist'), { recursive: true })
+  const mock = join(root, 'fixture.mjs')
+  writeFileSync(mock, `globalThis.fetch = async () => Response.json(${JSON.stringify(world().repo)})\n`)
+  const run = () => spawnSync(process.execPath, ['--import', mock, join(root, 'dist/scripts/action.mjs')], {
+    cwd: tmpdir(), encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH, CUE_BIN: cue, RUNNER_TEMP: root, GITHUB_WORKSPACE: root,
+      GITHUB_REPOSITORY: CALLER, GITHUB_REPOSITORY_ID: String(CALLER_ID),
+      INPUT_COMMAND: 'check', 'INPUT_SOURCE-TAG': TAG,
+    },
+  })
+  const valid = run()
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr)
+  assert.match(valid.stdout, /"type": "changelog"/)
+  writeFileSync(join(root, 'dist/schema/hugs/restrict.cue'), 'package hugs\n#ChangelogVersion: {added!: string}\n')
+  const invalid = run()
+  assert.equal(invalid.status, 1)
+  assert.match(invalid.stdout + invalid.stderr, /added: field is required/)
 })

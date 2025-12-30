@@ -4,6 +4,11 @@ Open checks that outlive a working session: things to look at later, decisions t
 
 ## Watch
 
+### Dependabot updates of Hugs
+
+- [ ] **On the first Hugs PR from Dependabot** for [HUGS-99](https://github.com/octolab/hugs/issues/99), verify that CI reads the examples with the proposed SHA and that `Update Hugs` advances `main` to the checked commit and closes the PR. A reader-only release should bring just the bot commit.
+- [ ] **On the first shared package change** for [HUGS-99](https://github.com/octolab/hugs/issues/99), verify the signed child of the bot commit, the npm pin and lock at the release SHA, the reader check, full CI on that child, and removal of the temporary branch. If either check fails, inspect the run and resolve the failure before rolling out to the other publishers. Rebase a stale PR to start CI again.
+
 ### Dependencies of the site
 
 - [ ] **On the first Nextra release after 4.6.1** (shuding/nextra#4990): move the `nextra-theme-docs` override in `docs/package.json` to zod 4.6.6 or later, or drop it, and drop the katex and minimatch overrides its own ranges cover. Proven when `npm audit` in `docs/` is clean and the site builds. Until then the zod alert (GHSA-mrhx-c7xc-m3w5) stays dismissed as a tolerable risk; reopen it with the upgrade.

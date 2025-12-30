@@ -80,7 +80,7 @@ jobs:
           owner: <owner of the changelog repository>
           repositories: <its name>
       - name: Announce the release
-        uses: octomation/changelog-action@v0.4.5
+        uses: octomation/changelog-action@v0.5.0
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: <owner>/<changelog repository>

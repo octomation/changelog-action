@@ -20,7 +20,7 @@ jobs:
       # release exists; the note gives the title and the body of the release
       - name: Check the release note
         id: note
-        uses: octomation/changelog-action@v0.4.5
+        uses: octomation/changelog-action@v0.5.0
         with:
           command: check
           source-tag: ${{ github.ref_name }}

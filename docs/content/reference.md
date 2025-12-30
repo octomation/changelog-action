@@ -6,7 +6,7 @@ description: The reference of changelog-action — every input and output of act
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/changelog-action@v0.4.3
+- uses: octomation/changelog-action@v0.4.4
   with:
     token: ${{ steps.changelog.outputs.token }}
     catalog-repository: <owner>/<changelog repository>
@@ -56,7 +56,7 @@ Before the release exists, and before the tag is locked by it, a project checks 
   with: { persist-credentials: false }
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.4.3
+  uses: octomation/changelog-action@v0.4.4
   with:
     command: check
     source-tag: ${{ inputs.tag || github.ref_name }}
@@ -81,7 +81,7 @@ In the job `links` of `cd.hub.yml`, from a checkout of the tag, `link` gives the
 ```yaml
 - name: Link changelog
   continue-on-error: true
-  uses: octomation/changelog-action@v0.4.3
+  uses: octomation/changelog-action@v0.4.4
   with:
     command: link
     tag: ${{ needs.tag.outputs.tag }}
@@ -120,7 +120,7 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Written-by: octomation/changelog-action@v0.4.3
+Written-by: octomation/changelog-action@v0.4.4
 ```
 
 One commit on `main` of the changelog repository, signed by GitHub, with `history/<project>/<day>-<tag>.json` and, when there is a picture, `history/<project>/<day>-<tag>.png`. When the publication claims the name, or rewrites the label of its line, the commit writes `ownership.yml` too, and its body says so in a line before `Source:`.
@@ -159,7 +159,7 @@ The check reads no organization variable: `PUB_CHANGELOG` admits a repository to
 A publisher writes the region of the changelog into its `cd.hub.yml` with the package; see [the link for the neighbours](/hubs/).
 
 ```sh
-npx github:octomation/changelog-action#v0.4.3 connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
+npx github:octomation/changelog-action#v0.4.4 connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
 ```
 
 | Flag | What it is |
@@ -182,7 +182,7 @@ npx github:octomation/changelog-action#v0.4.3 connect --catalog-repository OWNER
 A project checks the announcement of its next release from its working copy, before the tag: `command: check` of the action from the command line. The skill of the action prints this command with the inputs of the connection.
 
 ```sh
-npx --yes github:octomation/changelog-action#v0.4.3 preview [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--catalog-repository OWNER/REPO] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]
+npx --yes github:octomation/changelog-action#v0.4.4 preview [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--catalog-repository OWNER/REPO] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]
 ```
 
 | Flag | What it is |

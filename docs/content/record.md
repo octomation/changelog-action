@@ -37,7 +37,7 @@ A sample announcement, byte for byte as the action writes it:
     "page": null
   },
   "thumb": "2026-12-03-v0.1.1.png",
-  "written_by": "octomation/changelog-action@v0.4.3",
+  "written_by": "octomation/changelog-action@v0.4.4",
   "neighbors": [
     {
       "type": "brew",

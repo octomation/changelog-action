@@ -94,7 +94,7 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Written-by: octomation/changelog-action@v0.4.3
+Written-by: octomation/changelog-action@v0.4.4
 ```
 
 It adds `history/<project>/<day>-<tag>.json` and, when the project has a picture, `history/<project>/<day>-<tag>.png` next to it. When it claims the name, or rewrites the label of its line, it writes `ownership.yml` in the same commit, and the body says so before `Source:`: `Claims <project> for <owner>/<repo> in ownership.yml.` or `Rewrites the label of <project> in ownership.yml to <owner>/<repo>.`

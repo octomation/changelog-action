@@ -5,6 +5,7 @@ const staticExport = process.env.TARGET === 'static'
 
 export default withNextra({
   agentRules: false,
+  turbopack: { root: import.meta.dirname },
   basePath: process.env.BASE_PATH || '',
   trailingSlash: true,
   // Keep explicit slashes on version-like routes such as /changelog/v0.1.0/.

@@ -8,7 +8,6 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
@@ -121,11 +120,10 @@ test('SKILL.md: the frontmatter of the skills hub, and links that stay in the sk
   }
 })
 
-test('hub:presentation is the common block of the hub skills, word for word', () => {
-  // sha256 of blocks/presentation.md of the skills of brew, install,
-  // skills and vanity: one text in every hub skill
-  const sum = createHash('sha256').update(readFileSync(join(SKILL, 'blocks/presentation.md'))).digest('hex')
-  assert.equal(sum, '647870098e579c48d586fd141945117ac1c5e8868a886832653e3f65a0552ede')
+test('the common block is the canonical text, word for word', () => {
+  const canonical = new URL(import.meta.resolve('@octolab/hugs/presentation.md'))
+  const copy = new URL('../skills/changelog-action/blocks/presentation.md', import.meta.url)
+  assert.deepEqual(readFileSync(copy), readFileSync(canonical))
 })
 
 test('connect writes the layout of the hubs into an empty project, and a second run changes nothing', () => {

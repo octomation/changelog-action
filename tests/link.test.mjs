@@ -4,60 +4,19 @@
 // repository read at all.
 
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { main } from '../scripts/action.mjs'
 import { ensureCue } from '@octolab/hugs/cue'
 import { linkSlogan } from '../scripts/link.mjs'
 import { vet } from '../scripts/schema.mjs'
-import { CALLER, CATALOG, clients, NOTE, TAG, world } from './fake.mjs'
+import { CATALOG, NOTE, TAG } from './fake.mjs'
+import { EXAMPLE_LINK, exampleLink, run } from './example-link.mjs'
 
 const cue = await ensureCue()
 const EXAMPLES = new URL('../examples/', import.meta.url).pathname
-const EXAMPLE = join(EXAMPLES, 'link.json')
 const RECORD = join(EXAMPLES, 'changelog/history/reminders/2026-12-03-v0.1.1.json')
-
-// run runs the action with command: link in a checkout of the tag.
-async function run(over = {}, { files = { 'docs/content/changelog/v0.1.1.md': NOTE }, repo, release, stale = false } = {}) {
-  const ws = mkdtempSync(join(tmpdir(), 'changelog-ws-'))
-  for (const [path, bytes] of Object.entries(files)) {
-    mkdirSync(join(ws, path, '..'), { recursive: true })
-    writeFileSync(join(ws, path), bytes)
-  }
-  if (stale) {
-    mkdirSync(join(ws, '.hub-links'))
-    writeFileSync(join(ws, '.hub-links/changelog.json'), '{}\n')
-  }
-  const temp = mkdtempSync(join(tmpdir(), 'changelog-runner-'))
-  const output = join(temp, 'output')
-  writeFileSync(output, '')
-  const logs = []
-  const w = world(repo ? { repo: { ...world().repo, ...repo } } : {})
-  if (repo === null) w.repo = null
-  if (release !== undefined) w.release = release && { ...w.release, ...release }
-  const { sourceClient } = clients(w)
-  const env = {
-    GITHUB_WORKSPACE: ws, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: CALLER, GITHUB_REF: 'refs/heads/main', 'INPUT_SOURCE-TAG': 'main',
-    INPUT_COMMAND: 'link', INPUT_TAG: TAG, 'INPUT_CATALOG-REPOSITORY': CATALOG, 'INPUT_LINK-FILE': '.hub-links/changelog.json', 'INPUT_GITHUB-TOKEN': 'g',
-    'INPUT_NOTES-URL': 'https://reminders.octolab.org/changelog/{tag}/',
-    ...over,
-  }
-  const saved = console.log
-  console.log = (m) => logs.push(m)
-  let code
-  try {
-    code = await main(env, { sourceClient, log: (m) => logs.push(m) })
-  } finally {
-    console.log = saved
-  }
-  const file = join(ws, '.hub-links/changelog.json')
-  const result = { code, out: readFileSync(output, 'utf8'), logs, file: existsSync(file) ? readFileSync(file, 'utf8') : null }
-  for (const d of [ws, temp]) rmSync(d, { recursive: true, force: true })
-  return result
-}
 
 const LINK = {
   type: 'changelog',
@@ -81,12 +40,10 @@ test('link gives the facts of the changelog channel, as the announcement has the
   assert.deepEqual(vet(cue, r.file, '#ChangelogRef'), [])
 })
 
-test('examples/link.json is the link of the fixture release (UPDATE_EXAMPLES=1 rewrites it) and passes #ChangelogRef', async () => {
-  const r = await run()
-  if (process.env.UPDATE_EXAMPLES === '1') writeFileSync(EXAMPLE, `${JSON.stringify(JSON.parse(r.file), null, 2)}\n`)
-  assert.deepEqual(JSON.parse(readFileSync(EXAMPLE, 'utf8')), JSON.parse(r.file), 'examples/link.json is stale: run UPDATE_EXAMPLES=1 npm test')
-  assert.deepEqual(vet(cue, readFileSync(EXAMPLE, 'utf8'), '#ChangelogRef'), [])
-  assert.deepEqual(vet(cue, readFileSync(EXAMPLE, 'utf8'), '#Neighbor'), [])
+test('examples/link.json is the link of the fixture release and passes #ChangelogRef', async () => {
+  assert.equal(readFileSync(EXAMPLE_LINK, 'utf8'), exampleLink(await run()), 'examples/link.json is stale: run npm run fixtures:update')
+  assert.deepEqual(vet(cue, readFileSync(EXAMPLE_LINK, 'utf8'), '#ChangelogRef'), [])
+  assert.deepEqual(vet(cue, readFileSync(EXAMPLE_LINK, 'utf8'), '#Neighbor'), [])
 })
 
 test('the project input names the project, and without notes-url notes is null', async () => {

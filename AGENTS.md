@@ -22,7 +22,7 @@ scripts/gate.mjs        PUB_CHANGELOG, {"<repository id>": "owner/repo"}: parsin
 scripts/schema.mjs      dist/schema/hugs/: the vet of announcements, links and neighbours
 scripts/github.mjs      REST and GraphQL on fetch, the client of install-action
 dist/schema/hugs/       the contract of Hugs, number 1: a copy of the package of octolab/hugs schema/, unchanged
-examples/changelog/     a changelog as the action writes it, rewritten by UPDATE_EXAMPLES=1 npm test
+examples/changelog/     a changelog as the action writes it, rewritten by npm run fixtures:update
 examples/link.json      the link of the example release, #ChangelogRef, rewritten the same way
 skills/changelog-action/ the connection skill: SKILL.md, the AGENTS.md blocks, the templates of the jobs and the check, connect.mjs
 tests/                  unit tests and the publication against an in-memory GitHub; tests/skill.test.mjs runs the skill
@@ -42,7 +42,7 @@ The action build uses npm development dependencies. The shipped package (`files`
 
 The Hugs reader in `.github/actions/hugs/action.yml` checks `examples/changelog` in CI. Dependabot updates its SHA and version comment through the existing GitHub Actions configuration. The reader can advance ahead of the npm dependency when the package files have the same Git object IDs.
 
-Follow the [Hugs update procedure](https://github.com/octolab/hugs/blob/main/hub/README.md#updating-a-publisher). Keep `UPDATE_EXAMPLES` unset during a dependency change. Update the showcase reader before enabling a writer to emit new fields.
+Follow the [Hugs update procedure](https://github.com/octolab/hugs/blob/main/hub/README.md#updating-a-publisher). Run the tests against the checked-in examples during a dependency change. Update the showcase reader before enabling a writer to emit new fields.
 
 For a manual update, set the reader to the signed release commit and update the GitHub development dependency with its full SHA: `npm install --save-dev @octolab/hugs@git+https://github.com/octolab/hugs.git#<sha>`. Run `npm run build`, then `npm run check:dist -- --working-tree` and the checks below. Commit the dependency and lockfile together with the complete generated `dist/` tree. The action and npm CLI read the committed bundle and the schema under `dist/schema/hugs/`. CI installs from the lockfile and compares all output paths and bytes.
 
@@ -190,7 +190,7 @@ Immutable releases are on: once a release is published, its tag can't be moved o
    - Front matter `title` and `description`, then the heading `# vX.Y.Z — Slogan.` (slogan at most 48 characters), then what changes for the callers.
    - The announcement takes its slogan and description from this file.
    - Set `version` in `package.json` and in the skill (`metadata.version` of `skills/changelog-action/SKILL.md`, its `tool-version-range`, `>=X.Y.Z <X.(Y+1).0` of the new version, and the version its templates, its block and its pages name), update the version label in `docs/scripts/thumb.html`, and re-render `docs/public/thumb.png` (2400×1260): `PLAYWRIGHT_CHANNEL=chrome node docs/scripts/thumb.mjs`.
-   - Rewrite the example, whose `written_by` is the version: `UPDATE_EXAMPLES=1 npm test`.
+   - Rewrite the example, whose `written_by` is the version: `npm run fixtures:update`.
    - Bring the site along: every pin of the previous version; only old notes may keep it: `grep -rn 'vX\.Y\.W' README.md docs/README.md docs/site.config.mjs docs/content/docs docs/landing docs/scripts`. A workflow example pinned by SHA (`@<sha> # vX.Y.W`) cannot name the commit of the release it is part of: it moves to the commit of the new tag in the first commit after the release. Pages that describe a changed input, output, decision or message change with it; run the docs build of the Checks.
 3. Write the tag annotation to a file outside the repository, following the previous tag.
 4. Tag, then push the note's commit together with the tag:

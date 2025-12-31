@@ -1,6 +1,6 @@
 // The check a changelog repository runs (scripts/check.mjs, changelog-action
 // check), and the example changelog the package ships: written by the action
-// itself from the fixture release, and kept current here. tests/fixtures/
+// itself from the fixture release and refreshed by npm run fixtures:update. tests/fixtures/
 // showcase/ is the changelog showcase of the made-up family of the contract,
 // octolab/hugs schema/examples/, with a picture of the size the action takes.
 
@@ -12,58 +12,15 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { VERSION } from '../scripts/action.mjs'
 import { check } from '../scripts/check.mjs'
 import { cli, parse } from '../scripts/cli.mjs'
 import { ensureCue } from '@octolab/hugs/cue'
-import { canonical } from '../scripts/record.mjs'
-import { publish } from '../scripts/publish.mjs'
-import { CALLER, CALLER_ID, CATALOG, clients, png, SHOWCASE, TAG, world } from './fake.mjs'
+import { CALLER, CALLER_ID, png } from './fake.mjs'
+import { EXAMPLES as EXAMPLES_URL, example } from './example.mjs'
 
 const cue = await ensureCue()
-const EXAMPLES = fileURLToPath(new URL('../examples/changelog/', import.meta.url))
+const EXAMPLES = fileURLToPath(EXAMPLES_URL)
 const FIXTURE = fileURLToPath(new URL('./fixtures/showcase/', import.meta.url))
-
-// example builds the example changelog: hugs.json, the announcement and the
-// picture the action writes for the fixture release, and a milestone written
-// by hand.
-async function example() {
-  // the first publication claims the name: ownership.yml is the action's too
-  const w = world({ ownership: '' })
-  w.files['docs/public/thumb.png'] = readFileSync(new URL('./fixtures/project/thumb.png', import.meta.url))
-  const quiet = () => {}
-  await publish(
-    {
-      token: 't', githubToken: 'g', catalog: CATALOG, project: '', sourceTag: TAG, sourceSha: '', callerRepository: CALLER, repositoryId: String(CALLER_ID),
-      note: 'docs/content/changelog/{tag}.md', thumb: 'docs/public/thumb.png', kind: 'service', notesUrl: 'https://reminders.octolab.org/changelog/{tag}/',
-      links: '', writtenBy: `octomation/changelog-action@v${VERSION}`, dryRun: false,
-    },
-    { ...clients(w), cue, log: quiet, notice: quiet, warn: quiet, wait: async () => {} },
-  )
-  const files = { 'hugs.json': Buffer.from(`${JSON.stringify(SHOWCASE, null, 2)}\n`) }
-  for (const a of w.commits[0].fileChanges.additions) files[a.path] = Buffer.from(a.contents, 'base64')
-  files['history/reminders/2026-11-30-started.json'] = Buffer.from(
-    canonical({
-      schema: 1,
-      type: 'changelog',
-      kind: 'milestone',
-      project: { name: 'reminders', emoji: '📅', about: 'AI-native reminders in an Obsidian vault.', url: 'https://reminders.octolab.org/', kind: 'service' },
-      repository: CALLER,
-      repository_id: CALLER_ID,
-      tag: null,
-      sha: null,
-      milestone: 'started',
-      published_at: '2026-11-30T10:00:00Z',
-      slogan: 'Reminders started',
-      description: null,
-      links: { release: null, notes: null, page: null },
-      thumb: null,
-      written_by: 'manual',
-      neighbors: [],
-    }),
-  )
-  return files
-}
 
 // tree writes files { path: bytes } under a new directory and returns it.
 function tree(files) {
@@ -78,16 +35,9 @@ function tree(files) {
 const listed = (dir, base = dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listed(join(dir, e.name), base) : [join(dir, e.name).slice(base.length)]))
 
-test('examples/ is what the action writes for the fixture release (UPDATE_EXAMPLES=1 rewrites it)', async () => {
-  const files = await example()
-  if (process.env.UPDATE_EXAMPLES === '1') {
-    rmSync(EXAMPLES, { recursive: true, force: true })
-    for (const [path, bytes] of Object.entries(files)) {
-      mkdirSync(join(EXAMPLES, path, '..'), { recursive: true })
-      writeFileSync(join(EXAMPLES, path), bytes)
-    }
-  }
-  const hint = 'examples/ is stale: run UPDATE_EXAMPLES=1 npm test'
+test('examples/ is what the action writes for the fixture release', async () => {
+  const files = await example(cue)
+  const hint = 'examples/ is stale: run npm run fixtures:update'
   assert.deepEqual(listed(EXAMPLES).sort(), Object.keys(files).sort(), hint)
   for (const [path, bytes] of Object.entries(files)) assert.ok(readFileSync(join(EXAMPLES, path)).equals(bytes), `${path}: ${hint}`)
 })
@@ -103,7 +53,7 @@ test('the changelog showcase of the made-up family passes the check', () => {
 })
 
 test('each broken changelog fails with its one problem', async () => {
-  const base = await example()
+  const base = await example(cue)
   const release = 'history/reminders/2026-12-03-v0.1.1'
   const json = (path) => JSON.parse(base[path].toString('utf8'))
   const edit = (path, change) => Buffer.from(JSON.stringify(change(json(path))))
@@ -163,7 +113,7 @@ test('the check reads no gate: PUB_CHANGELOG in the environment changes nothing'
 })
 
 test('a line with no announcements is a reservation, and one repository may hold several projects', async () => {
-  const base = await example()
+  const base = await example(cue)
   const lines = `reminders: {"${CALLER_ID}": "${CALLER}"}\nreminders-web: {"${CALLER_ID}": "${CALLER}"}\nzz-reserved: {"7": "acme/other"}\n`
   const root = tree({ ...base, 'ownership.yml': Buffer.from(lines) })
   try {

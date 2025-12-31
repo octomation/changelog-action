@@ -1,5 +1,5 @@
 ---
-code: CHG-5
+code: CHGA-5
 id: I_kwDOWEWqCs8AAAABpwvwsw
 databaseId: 7097544883
 number: 11
@@ -21,8 +21,8 @@ state: OPEN
 stateReason: null
 duplicateOf: null
 createdAt: 2026-12-18T08:12:49Z
-updatedAt: 2026-12-18T08:23:39Z
-lastEditedAt: 2026-12-18T08:23:39Z
+updatedAt: 2026-12-25T11:04:59Z
+lastEditedAt: 2026-12-25T11:04:58Z
 closedAt: null
 ---
 
@@ -54,12 +54,12 @@ The job `changelog` of `templates/announce.changelog.yml` needs only the job tha
 ## Acceptance criteria
 
 - [ ] The announcement a connected project's release writes holds in `neighbors` the link of every other channel the same run publishes to, the same links the other cards get, less the link to the changelog itself.
-- [ ] A release that publishes nowhere else still announces, with empty `neighbors`, and a project without a hub workflow needs nothing new.
+- [x] A release that publishes nowhere else still announces, with empty `neighbors`, and a project without a hub workflow needs nothing new.
 - [ ] A failed announcement is still rerun alone, and a rerun writes the same links.
-- [ ] The announcement does not wait for the other showcases to be written: it needs the links, not the cards.
+- [x] The announcement does not wait for the other showcases to be written: it needs the links, not the cards.
 - [ ] The skill moves a connected project to the new job when it is run again, and tells a person what it cannot move; the markers stay v1.
 - [ ] The guide of the skill, the block `hub:changelog` and the page about the link for the neighbours say how the links reach the announcement.
-- [ ] The repository's own release workflow announces with the links of its skill.
+- [x] The repository's own release workflow announces with the links of its skill.
 
 ## Out of scope
 

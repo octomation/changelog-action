@@ -8,7 +8,6 @@ Open checks that outlive a working session: things to look at later, decisions t
 
 - [ ] **On the first reader-only Hugs PR** for [HUGS-99](https://github.com/octolab/hugs/issues/99), verify that CI reads the examples with the proposed SHA. Expect an open PR with just the bot commit, with `main` unchanged. Investigate any ref write before accepting the PR.
 - [ ] **On the next package-changing Dependabot PR under `attach`** for [HUGS-99](https://github.com/octolab/hugs/issues/99), verify the signed child of the bot commit, the npm pin and lock at the release SHA, the reader check, full CI on that child, and removal of the temporary branch. Confirm the PR stays open with the signed child on its branch and `main` stays unchanged. If either check fails, inspect the run and resolve the failure before accepting the PR. Rebase a stale PR to start CI again.
-- [ ] **When adopting a Hugs release with the new wiring check** for [HUGS-99](https://github.com/octolab/hugs/issues/99), remove the disabled `advance` job and run `attach` through the released wrapper. Review the workflow, action pin, npm pin, lockfile and rebuilt distribution together. Run actionlint and the wiring test. If either fails, fix the paired migration before landing it.
 
 ### Dependencies of the site
 

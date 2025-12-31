@@ -9,7 +9,7 @@ import { main } from '../scripts/action.mjs'
 import { ensureCue } from '@octolab/hugs/cue'
 import { decide, MERGE, registration, registryOf, sharing } from '../scripts/gate.mjs'
 import { checkPicture, frontMatter, heading, readNote, sloganOf } from '../scripts/note.mjs'
-import { canonical, matchesKey, releaseRecord, repositoryKind, toSecond } from '../scripts/record.mjs'
+import { canonical, matchesKey, releaseRecord, repositoryKind, toSecond, validateChangelogVersion } from '../scripts/record.mjs'
 import { vet } from '../scripts/schema.mjs'
 import { png } from './fake.mjs'
 
@@ -138,9 +138,13 @@ test('the package: a release, a milestone and a revival; the wrong ones fail', a
     writtenBy: 'octomation/changelog-action@v0.2.2',
   })
   assert.deepEqual(vet(cue, canonical(release), '#ChangelogVersion'), [])
+  assert.deepEqual(validateChangelogVersion(release), [])
   assert.deepEqual(vet(cue, JSON.stringify({ ...common, kind: 'milestone', milestone: 'redesign' }), '#ChangelogVersion'), [])
+  assert.deepEqual(validateChangelogVersion({ ...common, kind: 'milestone', milestone: 'redesign' }), [])
   assert.deepEqual(vet(cue, JSON.stringify({ ...common, kind: 'revival', milestone: null }), '#ChangelogVersion'), [])
+  assert.deepEqual(validateChangelogVersion({ ...common, kind: 'revival', milestone: null }), [])
   assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, kind: 'milestone', milestone: 'revived' }), '#ChangelogVersion'), [])
+  assert.notDeepEqual(validateChangelogVersion({ ...common, kind: 'milestone', milestone: 'revived' }), [])
   for (const broken of [
     { ...release, slogan: 'Ends with a period.' },
     { ...release, published_at: '2026-12-03T09:12:44.5Z' },
@@ -152,10 +156,93 @@ test('the package: a release, a milestone and a revival; the wrong ones fail', a
     { ...release, thumb: 'thumb.png' },
     { ...release, milestone: 'started' },
     { ...release, link: { url: 'https://changelog.example.org/' } },
-  ]) assert.notDeepEqual(vet(cue, JSON.stringify(broken), '#ChangelogVersion'), [], JSON.stringify(broken).slice(0, 80))
+  ]) {
+    assert.notDeepEqual(vet(cue, JSON.stringify(broken), '#ChangelogVersion'), [], JSON.stringify(broken).slice(0, 80))
+    assert.notDeepEqual(validateChangelogVersion(broken), [], `pure JS validator should reject ${JSON.stringify(broken).slice(0, 80)}`)
+  }
   // a record of the previous contract
   const { written_by: w, neighbors: _, ...old } = release
   assert.notDeepEqual(vet(cue, JSON.stringify({ ...old, publisher: w }), '#ChangelogVersion'), [])
+  assert.notDeepEqual(validateChangelogVersion({ ...old, publisher: w }), [])
+})
+
+test('validateChangelogVersion matches CUE #ChangelogVersion on neighbors', async () => {
+  const cue = await ensureCue()
+  const base = releaseRecord({
+    project: 'reminders', emoji: '📅', about: 'About.', kind: 'service', url: null, repository: 'tact-app/reminders', repositoryId: 1,
+    tag: 'v0.1.1', sha: 'a'.repeat(40), publishedAt: '2026-12-03T09:12:44Z', slogan: 'Hi', description: null, notesUrl: null, thumb: false,
+    writtenBy: 'octomation/changelog-action@v0.2.2',
+  })
+  const installRef = { type: 'install', showcase: 'octolab/install', name: 'reminders', tag: 'v0.1.1', since: 'v0.1.0', platforms: ['darwin/arm64', 'linux/amd64'] }
+  const brewRef = { type: 'brew', showcase: 'octolab/homebrew-tap', name: 'reminders', tag: 'v0.1.1', package: 'formula', service: true }
+  const vanityRef = {
+    type: 'vanity', showcase: 'octolab/vanity', name: 'kit/reminders', tag: 'v0.1.1',
+    module: 'go.octolab.org/kit/reminders', main_packages: ['go.octolab.org/kit/reminders', 'go.octolab.org/kit/reminders/cmd/reminders'],
+  }
+  const skillsRef = { type: 'skills', showcase: 'octolab/skills', name: 'reminders', tag: 'v0.1.1', skills: ['reminders', 'reminders-extra'] }
+  const changelogRef = {
+    type: 'changelog', showcase: 'octolab/changelog', name: 'reminders', tag: 'v0.1.1',
+    notes: 'https://reminders.octolab.org/changelog/v0.1.1/', slogan: 'Hi there...',
+  }
+
+  // valid neighbors: empty, each individual type, nullable fields, and all five together
+  for (const [label, neighbors] of [
+    ['empty', []],
+    ['install', [installRef]],
+    ['install null tag and since', [{ ...installRef, tag: null, since: null }]],
+    ['brew formula', [brewRef]],
+    ['brew cask', [{ ...brewRef, package: 'cask', service: false }]],
+    ['vanity with mains', [vanityRef]],
+    ['vanity empty mains', [{ ...vanityRef, main_packages: [] }]],
+    ['skills', [skillsRef]],
+    ['changelog', [changelogRef]],
+    ['changelog null notes and slogan', [{ ...changelogRef, notes: null, slogan: null }]],
+    ['all five', [installRef, brewRef, vanityRef, skillsRef, changelogRef]],
+  ]) {
+    const rec = { ...base, neighbors }
+    assert.deepEqual(vet(cue, JSON.stringify(rec), '#ChangelogVersion'), [], `cue accepts ${label}`)
+    assert.deepEqual(validateChangelogVersion(rec), [], `pure JS accepts ${label}`)
+  }
+
+  // invalid neighbors: empty object, unknown type, missing/wrong/extra fields, ordering, duplicates
+  for (const [label, neighbors] of [
+    ['empty object', [{}]],
+    ['non-object', ['install']],
+    ['unknown type', [{ type: 'other', showcase: 'octolab/install', name: 'reminders', tag: 'v0.1.1' }]],
+    ['extra field on install', [{ ...installRef, extra: 1 }]],
+    ['missing field on install', [(() => { const { since: _, ...rest } = installRef; return rest })()]],
+    ['install empty platforms', [{ ...installRef, platforms: [] }]],
+    ['install unsorted platforms', [{ ...installRef, platforms: ['linux/amd64', 'darwin/arm64'] }]],
+    ['install duplicate platforms', [{ ...installRef, platforms: ['linux/amd64', 'linux/amd64'] }]],
+    ['install bad since', [{ ...installRef, since: 'v0.1.0-rc.1' }]],
+    ['install bad showcase', [{ ...installRef, showcase: 'not-a-repo' }]],
+    ['install whitespace tag', [{ ...installRef, tag: 'v1.0.0 beta' }]],
+    ['install empty tag', [{ ...installRef, tag: '' }]],
+    ['install name over 64', [{ ...installRef, name: 'a'.repeat(65) }]],
+    ['brew bad package', [{ ...brewRef, package: 'bottle' }]],
+    ['brew non-bool service', [{ ...brewRef, service: 'yes' }]],
+    ['brew extra field', [{ ...brewRef, url: 'https://example.com' }]],
+    ['vanity bad module', [{ ...vanityRef, module: 'notamodule' }]],
+    ['vanity main_packages outside module', [{ ...vanityRef, main_packages: ['go.octolab.org/other/cmd/x'] }]],
+    ['vanity main_packages non-cmd subpath', [{ ...vanityRef, main_packages: ['go.octolab.org/kit/reminders/pkg'] }]],
+    ['vanity main_packages testdata', [{ ...vanityRef, main_packages: ['go.octolab.org/kit/reminders/cmd/testdata'] }]],
+    ['vanity main_packages vendor', [{ ...vanityRef, main_packages: ['go.octolab.org/kit/reminders/cmd/vendor'] }]],
+    ['vanity main_packages unsorted', [{ ...vanityRef, main_packages: ['go.octolab.org/kit/reminders/cmd/reminders', 'go.octolab.org/kit/reminders'] }]],
+    ['vanity extra field', [{ ...vanityRef, packages: [] }]],
+    ['skills empty list', [{ ...skillsRef, skills: [] }]],
+    ['skills bad skill name', [{ ...skillsRef, skills: ['Bad_Name'] }]],
+    ['skills extra field', [{ ...skillsRef, digest: 'sha256:' + '0'.repeat(64) }]],
+    ['changelog bad notes', [{ ...changelogRef, notes: 'http://insecure.example.com/' }]],
+    ['changelog slogan lone period', [{ ...changelogRef, slogan: '.' }]],
+    ['changelog slogan trailing period', [{ ...changelogRef, slogan: 'Hi.' }]],
+    ['changelog slogan nbsp', [{ ...changelogRef, slogan: 'Hi\u00A0there' }]],
+    ['changelog extra field', [{ ...changelogRef, extra: true }]],
+    ['duplicate (type, showcase)', [installRef, { ...installRef, name: 'other' }]],
+  ]) {
+    const rec = { ...base, neighbors }
+    assert.notDeepEqual(vet(cue, JSON.stringify(rec), '#ChangelogVersion'), [], `cue rejects ${label}`)
+    assert.notDeepEqual(validateChangelogVersion(rec), [], `pure JS rejects ${label}`)
+  }
 })
 
 test('the entry point: usage errors exit 2 and write no outputs', async () => {
@@ -305,7 +392,10 @@ test('the schema requires every key, a host in a URL and a plain emoji', async (
     'the emoji !': { ...release, project: { ...release.project, emoji: '!' } },
     'a keycap emoji': { ...release, project: { ...release.project, emoji: '#️⃣' } },
   }
-  for (const [what, record] of Object.entries(broken)) assert.notDeepEqual(vet(cue, JSON.stringify(record), '#ChangelogVersion'), [], what)
+  for (const [what, record] of Object.entries(broken)) {
+    assert.notDeepEqual(vet(cue, JSON.stringify(record), '#ChangelogVersion'), [], what)
+    assert.notDeepEqual(validateChangelogVersion(record), [], `pure JS validator: ${what}`)
+  }
   assert.notDeepEqual(vet(cue, JSON.stringify({ ...common, kind: 'milestone', milestone: 'redesign', links: {} }), '#ChangelogVersion'), [])
   const { links: _l, ...noLinks } = common
   assert.notDeepEqual(vet(cue, JSON.stringify({ ...noLinks, kind: 'revival', milestone: null }), '#ChangelogVersion'), [])

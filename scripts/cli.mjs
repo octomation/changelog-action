@@ -24,46 +24,61 @@
 //
 // Before a release, in the project's working copy:
 //
-//   changelog-action preview [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--catalog-repository OWNER/REPO]
-//                            [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]
+//   changelog-action preview (--event-file FILE|- | --repository-file FILE|-)
+//                            [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME]
+//                            [--project NAME] [--note PATH] [--thumb PATH]
+//                            [--kind KIND] [--notes-url URL]
 //
-// runs command: check of the action on the working copy at DIR: the note and
-// the picture of the workspace, the card from the repository on GitHub, and
-// the announcement they make, checked as publish checks it. --tag is the tag
-// of the release, the newest stable note by default; --repository is the
-// repository on GitHub, origin of DIR by default. The token of GITHUB_TOKEN
-// or GH_TOKEN reads the repository when it is set; --thumb '' checks no
-// picture. --catalog-repository reads ownership.yml of that changelog
-// repository and says whether the project's name is the repository's, free
-// or held by another, which refuses. It prints the announcement and every
-// warning, a field the card goes without or a file it could not read.
+// runs command: check of the action on the working copy at DIR with zero
+// network calls: repository metadata from an explicit local JSON input
+// (--event-file for a GitHub Actions event payload with .repository, or
+// --repository-file for a bare GitHub repository object; pass - for stdin),
+// the note and the picture of the workspace, and the announcement they make,
+// checked against #ChangelogVersion in pure JS. --tag is the tag of the
+// release, the newest stable note by default; --repository (or
+// GITHUB_REPOSITORY) and GITHUB_REPOSITORY_ID are optional identity
+// cross-checks against the JSON input; --thumb '' checks no picture.
 //
 // Exit codes: 0 the records pass, the region is in place or the release
-// would be announced, 1 a problem was found, cue is not available or the
-// repository could not be read, 2 usage or a file connect will not change.
+// would be announced, 1 a problem was found or cue is not available, 2 usage
+// or a file connect will not change.
 
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+import { ensureCue } from '@octolab/hugs/cue'
 import { check } from './check.mjs'
 import { connect, DEFAULT_NOTE } from './connect.mjs'
-import { ensureCue } from '@octolab/hugs/cue'
 import { RefusedError, UsageError } from './errors.mjs'
+import { EventInputError } from './event.mjs'
 import { prepare } from './prepare.mjs'
 import { STABLE } from './record.mjs'
 
 const USAGE = `usage: changelog-action check [--root DIR]
        changelog-action connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
-       changelog-action preview [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--catalog-repository OWNER/REPO] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]`
+       changelog-action preview (--event-file FILE|- | --repository-file FILE|-) [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]`
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 const FLAGS = {
   check: ['--root'],
   connect: ['--root', '--channel', '--catalog-repository', '--project', '--notes-url', '--note', '--pin'],
-  preview: ['--root', '--tag', '--repository', '--catalog-repository', '--project', '--note', '--thumb', '--kind', '--notes-url'],
+  preview: ['--root', '--event-file', '--repository-file', '--tag', '--repository', '--project', '--note', '--thumb', '--kind', '--notes-url'],
+}
+
+const FORBIDDEN_FLAGS = {
+  check: {
+    '--catalog': '--catalog: not with check; use --root DIR to check a changelog checkout',
+    '--catalog-repository': '--catalog-repository: not with check; use --root DIR to check a changelog checkout',
+    '--hub': '--hub: not with check; use --root DIR to check a changelog checkout',
+  },
+  preview: {
+    '--catalog': '--catalog: not with preview; preview makes no network calls and reads no changelog repository',
+    '--catalog-repository': '--catalog-repository: not with preview; preview makes no network calls and reads no changelog repository',
+    '--hub': '--hub: not with preview; preview makes no network calls and reads no changelog repository',
+  },
 }
 
 export function parse(args) {
@@ -75,11 +90,14 @@ export function parse(args) {
     const eq = arg.indexOf('=')
     const flag = eq < 0 ? arg : arg.slice(0, eq)
     const value = eq < 0 ? rest[++i] : arg.slice(eq + 1)
+    if (FORBIDDEN_FLAGS[command]?.[flag]) return { error: FORBIDDEN_FLAGS[command][flag] }
     // --thumb '' is no picture, as the input thumb of the action
     if (!FLAGS[command].includes(flag) || value === undefined || (value === '' && flag !== '--thumb')) return { error: `unexpected ${arg}${eq < 0 && value !== undefined ? ` ${value}` : ''}` }
     if (flag === '--root') opts.root = value
     else if (flag === '--channel') opts.channel = value
     else if (flag === '--catalog-repository') opts.catalog = value
+    else if (flag === '--event-file') opts.eventFile = value
+    else if (flag === '--repository-file') opts.repositoryFile = value
     else if (flag === '--project') opts.project = value
     else if (flag === '--notes-url') opts.notesUrl = value
     else if (flag === '--note') opts.note = value
@@ -137,15 +155,14 @@ export function originOf(root) {
   return m ? m[1] : null
 }
 
-// preview runs command: check on the working copy and prints the
-// announcement and the warnings; deps as prepare takes them.
-async function preview(opts, { env, out, err, deps }) {
+// preview runs command: check on the working copy with zero network calls and
+// prints the announcement and the warnings; deps as prepare takes them.
+async function preview(opts, { env, out, err, stdin, deps }) {
   const root = resolve(opts.root)
   const note = opts.note || DEFAULT_NOTE
   const tag = opts.tag || newestTag(root, note)
   if (!tag) throw new UsageError(`no release note ${note} with a stable tag under ${root}; pass --tag vX.Y.Z`)
-  const repository = opts.repository || originOf(root)
-  if (!repository) throw new UsageError(`${root}: no origin on github.com; pass --repository OWNER/NAME`)
+  const repository = opts.repository || env.GITHUB_REPOSITORY || undefined
   // a warning is printed as it comes, so that a refusal after it loses none
   const warnings = []
   const warn = (m) => {
@@ -157,26 +174,28 @@ async function preview(opts, { env, out, err, deps }) {
       workspace: root,
       sourceTag: tag,
       sourceSha: '',
+      eventFile: opts.eventFile || '',
+      repositoryFile: opts.repositoryFile || '',
+      allowStdin: true,
+      stdin,
       callerRepository: repository,
-      repositoryId: '',
+      repositoryId: env.GITHUB_REPOSITORY_ID || '',
       project: opts.project || '',
       note,
       thumb: opts.thumb ?? 'docs/public/thumb.png',
       kind: opts.kind || '',
       notesUrl: opts.notesUrl || '',
-      catalog: opts.catalog || '',
-      githubToken: env.GITHUB_TOKEN || env.GH_TOKEN || '',
       writtenBy: `octomation/changelog-action@v${VERSION}`,
       bodyFile: join(tmpdir(), `changelog-action-preview-${process.pid}.md`),
     },
     { ...deps, log: out, warn },
   )
   rmSync(result.bodyFile, { force: true })
-  out(`preview: ${result.path} would be announced for ${repository} ${tag}${warnings.length ? `, with ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : ''}`)
+  out(`preview: ${result.path} would be announced for ${result.record.repository} ${tag}${warnings.length ? `, with ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : ''}`)
   return 0
 }
 
-export async function cli(args, { env = process.env, out = console.log, err = console.error, cue, resolve, sourceClient, fetch } = {}) {
+export async function cli(args, { env = process.env, out = console.log, err = console.error, stdin, cue, resolve } = {}) {
   const { opts, error } = parse(args)
   if (error) {
     err(`changelog-action: ${error}\n${USAGE}`)
@@ -184,10 +203,10 @@ export async function cli(args, { env = process.env, out = console.log, err = co
   }
   if (opts.command === 'preview') {
     try {
-      return await preview(opts, { env, out, err, deps: { ...(cue ? { cue } : {}), ...(sourceClient ? { sourceClient } : {}), ...(fetch ? { fetch } : {}) } })
+      return await preview(opts, { env, out, err, stdin, deps: { ...(cue ? { cue } : {}) } })
     } catch (e) {
       err(`changelog-action: ${e instanceof RefusedError ? 'refused: ' : ''}${e.message}`)
-      return e instanceof UsageError ? 2 : 1
+      return e instanceof UsageError || e instanceof EventInputError ? 2 : 1
     }
   }
   if (opts.command === 'connect') {

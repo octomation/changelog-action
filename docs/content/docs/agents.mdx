@@ -21,7 +21,7 @@ Verify that `docs/content/changelog/vX.Y.Z.md` (`# vX.Y.Z — Slogan.`, slogan a
 <Pinned>
 
 ```sh
-npx --yes github:octomation/changelog-action#vX.Y.Z preview --root . --catalog-repository octolab/changelog
+gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#vX.Y.Z preview --root . --repository-file -
 ```
 
 </Pinned>

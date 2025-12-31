@@ -106,6 +106,7 @@ jobs:
         uses: ./
         with:
           command: check
+          event-file: ${{ github.event_path }}
           source-tag: ${{ inputs.tag || github.ref_name }}
           notes-url: https://changelog-action.octolab.org/changelog/{tag}/
 

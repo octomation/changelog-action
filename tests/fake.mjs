@@ -92,6 +92,7 @@ export function clients(w) {
       const p = decodeURIComponent(path)
       if (p.startsWith(`/repos/${CATALOG}/actions/organization-variables`)) {
         if (w.variablesError) throw w.variablesError
+        if (w.variables === null) return null
         // pages of 30, as the API answers
         const page = Number(/[?&]page=(\d+)/.exec(p)?.[1] ?? 1)
         return { total_count: w.variables.length, variables: w.variables.slice((page - 1) * 30, page * 30) }

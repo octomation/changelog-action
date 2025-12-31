@@ -246,7 +246,9 @@ test('the gate refuses without the variable, and fails on a token that cannot re
     run(world({ variables: [] })).result,
     /has no PUB_CHANGELOG.*admits no repository.*shares it with the changelog repository: gh api -X PUT .*\. If it has none, the owner creates it with the first repository: .*--arg r tact-app\/reminders '\{\(\$id\): \$r\}'.*gh api -X POST .*\. Then run the job again\.$/s,
   )
-  await assert.rejects(run(world({ variablesError: forbidden() })).result, /cannot read the organization variables/)
+  await assert.rejects(run(world({ variablesError: forbidden() })).result, /cannot read the organization variables shared with it \(403\)/)
+  await assert.rejects(run(world({ variablesError: Object.assign(new Error('401'), { status: 401 }) })).result, /cannot read the organization variables shared with it \(401\)/)
+  await assert.rejects(run(world({ variables: null })).result, /organization variables are not readable \(404\)/)
 })
 
 test('a failure to read the gate refuses: nothing unchecked is written', async () => {
@@ -557,6 +559,32 @@ test('a line of this repository with an old label is rewritten in the same commi
   assert.match(c.message.body, /Rewrites the label of reminders in ownership.yml to tact-app\/reminders./)
   assert.deepEqual(logs.filter((l) => l.startsWith('notice: ')), ['notice: ownership.yml of octolab/changelog names tact-app/reminders-old for reminders; the line is rewritten to tact-app/reminders in the same commit'])
   assert.deepEqual(warnings, [])
+})
+
+test('a rerun of an announced release whose line has an old label rewrites ownership.yml in a commit of its own', async () => {
+  const w = world()
+  await run(w).result
+  const bytes = Buffer.from(w.commits[0].fileChanges.additions[0].contents, 'base64')
+  const staleOwnership = `alpha: {"5": "acme/alpha"}\nreminders: {"${CALLER_ID}": "tact-app/reminders-old"}\n`
+
+  const dry = world({ ownership: staleOwnership, records: { reminders: { [FILE]: bytes } } })
+  const d = run(dry, { dryRun: true })
+  assert.equal((await d.result).decision, 'unchanged')
+  assert.equal(dry.commits.length, 0)
+  assert.ok(d.logs.includes('notice: ownership.yml of octolab/changelog names tact-app/reminders-old for reminders; this run rewrites the line to tact-app/reminders in a commit of its own'))
+
+  const v = world({ ownership: staleOwnership, records: { reminders: { [FILE]: bytes } } })
+  const out = await run(v).result
+  assert.deepEqual([out.decision, out.changed, out.path, out.commit], ['unchanged', true, PATH, 'commit1'])
+  const c = v.commits[0]
+  assert.equal(c.message.headline, 'chore(changelog): relabel reminders in ownership.yml')
+  assert.match(c.message.body, /^Rewrites the label of reminders in ownership\.yml to tact-app\/reminders\. history\/reminders\/ already announces v0\.1\.1\.\n\nWritten-by: /)
+  assert.deepEqual(c.fileChanges.additions.map((a) => a.path), ['ownership.yml'])
+  assert.equal(v.ownership, `alpha: {"5": "acme/alpha"}\nreminders: {"${CALLER_ID}": "${CALLER}"}\n`)
+
+  const again = await run(v).result
+  assert.deepEqual([again.decision, again.changed], ['unchanged', false])
+  assert.equal(v.commits.length, 1)
 })
 
 test('a line of this repository with its label is left as it is', async () => {

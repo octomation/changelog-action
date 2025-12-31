@@ -8,7 +8,7 @@ export const site = {
   legacyDocs: ['publish', 'project', 'record', 'changelog-repository', 'hubs', 'decisions', 'reference', 'troubleshooting'],
   wire: {
     uses: `uses: octomation/changelog-action@<sha> # vX.Y.Z\nwith:\n  token: \${{ steps.changelog.outputs.token }}\n  catalog-repository: octolab/changelog\n  tag: \${{ needs.tag.outputs.tag }}\n  links: \${{ needs.links.outputs.links }}\n  notes-url: https://<project-site>/changelog/{tag}/`,
-    command: 'npx --yes github:octomation/changelog-action#vX.Y.Z preview --root . --catalog-repository octolab/changelog',
-    note: 'Replace <sha> and <project-site> for your repository (preview detects the repository and newest release note automatically). Admitting a new repository into PUB_CHANGELOG requires a showcase organization owner.',
+    command: 'gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#vX.Y.Z preview --root . --repository-file -',
+    note: 'Replace <sha>, <owner>/<name> and <project-site> for your repository (preview runs locally with zero network calls and detects the newest release note automatically). Admitting a new repository into PUB_CHANGELOG requires a showcase organization owner.',
   },
 }

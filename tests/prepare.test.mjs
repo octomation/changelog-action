@@ -1,60 +1,74 @@
 // command: check, the note and the picture of the workspace before the
-// release exists: the record a release would get, through the rules and the
-// schema of publish, with no changelog repository.
+// release exists: pure, zero-network function of explicit local JSON inputs
+// (event-file or repository-file), validated in pure JS with zero network
+// calls and zero cue downloads.
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
 import { main } from '../scripts/action.mjs'
-import { ensureCue } from '@octolab/hugs/cue'
-import { CALLER, CALLER_ID, clients, NOTE, png, TAG, world } from './fake.mjs'
+import { CALLER, CALLER_ID, CATALOG, NOTE, png, TAG } from './fake.mjs'
 
-const cue = await ensureCue()
+const REPO = {
+  id: CALLER_ID,
+  full_name: CALLER,
+  description: '📅 AI-native reminders in an Obsidian vault.',
+  homepage: 'https://reminders.octolab.org/',
+  topics: ['kind--service', 'theme--productivity'],
+  is_template: false,
+  archived: false,
+  fork: false,
+  private: false,
+  visibility: 'public',
+}
 
-// workspace makes a checkout with the note and the picture of the fixture.
-function workspace(files = { 'docs/content/changelog/v0.1.1.md': NOTE, 'docs/public/thumb.png': png(2400, 1260) }) {
+// workspace makes a checkout with the note, the picture, and an event payload.
+function workspace(files = { 'docs/content/changelog/v0.1.1.md': NOTE, 'docs/public/thumb.png': png(2400, 1260) }, { event, repo } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'changelog-ws-'))
   for (const [path, bytes] of Object.entries(files)) {
     mkdirSync(join(root, path, '..'), { recursive: true })
     writeFileSync(join(root, path), bytes)
   }
+  if (event !== undefined) writeFileSync(join(root, 'event.json'), typeof event === 'string' ? event : JSON.stringify(event))
+  if (repo !== undefined) writeFileSync(join(root, 'repo.json'), typeof repo === 'string' ? repo : JSON.stringify(repo))
   return root
 }
 
-// run runs the action with command: check and no changelog repository at all.
-async function run(over = {}, { files, repo, fetch, contents, showcase } = {}) {
-  const ws = workspace(files)
+// run runs the action with command: check and zero network dependencies.
+async function run(over = {}, { files, repo = REPO, event, useRepoFile = false } = {}) {
+  const payload = event !== undefined ? event : { repository: repo }
+  const ws = workspace(files, useRepoFile ? { repo } : { event: payload })
   const temp = mkdtempSync(join(tmpdir(), 'changelog-runner-'))
   const output = join(temp, 'output')
   writeFileSync(output, '')
   const logs = []
-  const w = world(repo ? { repo } : {})
-  const fake = clients(w).sourceClient
-  // contents answers the contents API for ownership.yml of a private showcase
-  const sourceClient = {
-    rest: async (method, path) => {
-      if (contents && path.endsWith('/contents/ownership.yml')) return contents(path)
-      // the changelog repository itself, readable with the token or not
-      if (path === '/repos/octolab/changelog') return showcase ?? null
-      return fake.rest(method, path)
-    },
-  }
   const env = {
-    GITHUB_WORKSPACE: ws, GITHUB_OUTPUT: output, RUNNER_TEMP: temp, GITHUB_REPOSITORY: CALLER, GITHUB_REPOSITORY_ID: String(CALLER_ID),
-    GITHUB_REF: `refs/tags/${TAG}`, GITHUB_SHA: 'f'.repeat(40),
-    INPUT_COMMAND: 'check', 'INPUT_SOURCE-TAG': TAG, INPUT_NOTE: 'docs/content/changelog/{tag}.md', INPUT_THUMB: 'docs/public/thumb.png',
-    'INPUT_GITHUB-TOKEN': 'g', 'INPUT_NOTES-URL': 'https://reminders.octolab.org/changelog/{tag}/', 'INPUT_DRY-RUN': 'false',
+    GITHUB_WORKSPACE: ws,
+    GITHUB_OUTPUT: output,
+    RUNNER_TEMP: temp,
+    GITHUB_REPOSITORY: CALLER,
+    GITHUB_REPOSITORY_ID: String(CALLER_ID),
+    GITHUB_REF: `refs/tags/${TAG}`,
+    GITHUB_SHA: 'f'.repeat(40),
+    INPUT_COMMAND: 'check',
+    'INPUT_SOURCE-TAG': TAG,
+    INPUT_NOTE: 'docs/content/changelog/{tag}.md',
+    INPUT_THUMB: 'docs/public/thumb.png',
+    'INPUT_GITHUB-TOKEN': 'ignored-token',
+    'INPUT_NOTES-URL': 'https://reminders.octolab.org/changelog/{tag}/',
+    'INPUT_DRY-RUN': 'false',
+    ...(useRepoFile ? { 'INPUT_REPOSITORY-FILE': 'repo.json' } : { 'INPUT_EVENT-FILE': 'event.json' }),
     ...over,
   }
   const saved = console.log
   console.log = (m) => logs.push(m)
   let code
   try {
-    code = await main(env, { sourceClient, cue, log: (m) => logs.push(m), fetch: fetch ?? (async () => assert.fail('check read a showcase')) })
+    code = await main(env, { log: (m) => logs.push(m) })
   } finally {
     console.log = saved
   }
@@ -63,14 +77,13 @@ async function run(over = {}, { files, repo, fetch, contents, showcase } = {}) {
   return { code, out, logs, cleanup }
 }
 
-test('check gives the title and the body file without a token or a release', async () => {
+test('check gives the title and the body file from event-file with zero network calls', async () => {
   const r = await run()
   try {
     assert.equal(r.code, 0, r.logs.join('\n'))
     const m = /^decision=pass\nchanged=false\nproject=reminders\ntitle=v0\.1\.1 — Deadline windows for you and your agents\.\nbody-file=(.+)\n$/.exec(r.out)
     assert.ok(m, r.out)
     assert.equal(readFileSync(m[1], 'utf8'), 'The body is not announced.\n')
-    // the record it checked is logged, as publish logs it, with the commit of the tag
     assert.match(r.logs.join('\n'), /"sha": "f{40}"/)
     assert.match(r.logs.join('\n'), /"written_by": "octomation\/changelog-action@v\d+\.\d+\.\d+"/)
     assert.match(r.logs.join('\n'), /"type": "changelog",\n {2}"kind": "release"/)
@@ -81,14 +94,24 @@ test('check gives the title and the body file without a token or a release', asy
   }
 })
 
+test('check accepts repository-file as a bare GitHub repository JSON object', async () => {
+  const r = await run({}, { useRepoFile: true })
+  try {
+    assert.equal(r.code, 0, r.logs.join('\n'))
+    assert.match(r.out, /^decision=pass\nchanged=false\nproject=reminders\n/)
+    assert.match(r.logs.join('\n'), /"repository": "tact-app\/reminders"/)
+  } finally {
+    r.cleanup()
+  }
+})
+
 test('check takes the kind from the repository as the release would, and warns where the release would', async () => {
-  const repo = { id: CALLER_ID, full_name: CALLER, description: '📅 AI-native reminders in an Obsidian vault.', homepage: 'https://reminders.octolab.org/', private: false, visibility: 'public' }
   for (const [topics, isTemplate, kind, warning] of [
     [['kind--cli'], false, 'cli', null],
     [[], true, 'template', null],
     [['kind--service'], true, null, /tact-app\/reminders: project\.kind: form error kind-against-template-flag \(service\)/],
   ]) {
-    const r = await run({}, { repo: { ...repo, topics, is_template: isTemplate } })
+    const r = await run({}, { repo: { ...REPO, topics, is_template: isTemplate } })
     try {
       assert.equal(r.code, 0, r.logs.join('\n'))
       const logs = r.logs.join('\n')
@@ -103,31 +126,110 @@ test('check takes the kind from the repository as the release would, and warns w
 
 test('check refuses what the release would be refused for, or announce without', async () => {
   const cases = [
-    [{}, { files: { 'docs/content/changelog/v0.1.1.md': NOTE } }, /docs\/public\/thumb.png: no picture/],
-    [{}, { files: { 'docs/content/changelog/v0.1.1.md': NOTE, 'docs/public/thumb.png': png(1733, 908) } }, /thumb.png: 1733x908 is not/],
-    [{}, { files: { 'docs/public/thumb.png': png(2400, 1260) } }, /no release note for v0.1.1/],
-    [{}, { files: { 'docs/content/changelog/v0.1.1.md': '# v0.1.1 — Ends with two periods.. And this slogan is far too long to be one.\n' } }, /the limit is 48/],
-    [{ 'INPUT_NOTES-URL': 'https:///{tag}' }, {}, /notes-url https:\/\/\/v0.1.1 is not a plain https URL/],
-    [{ 'INPUT_SOURCE-TAG': 'v0.2.0-rc.1' }, {}, /check takes a stable release tag/],
-    [{ INPUT_KIND: 'plugin' }, {}, /kind plugin is not one of/],
-    [{ GITHUB_REPOSITORY_ID: '42' }, {}, /but the workflow runs in repository 42/],
-    [{ INPUT_COMMAND: 'announce' }, {}, /command must be publish or check/],
+    [{}, { files: { 'docs/content/changelog/v0.1.1.md': NOTE } }, 1, /docs\/public\/thumb.png: no picture/],
+    [{}, { files: { 'docs/content/changelog/v0.1.1.md': NOTE, 'docs/public/thumb.png': png(1733, 908) } }, 1, /thumb.png: 1733x908 is not/],
+    [{}, { files: { 'docs/public/thumb.png': png(2400, 1260) } }, 1, /no release note for v0.1.1/],
+    [{}, { files: { 'docs/content/changelog/v0.1.1.md': '# v0.1.1 — Ends with two periods.. And this slogan is far too long to be one.\n' } }, 1, /the limit is 48/],
+    [{ 'INPUT_NOTES-URL': 'https:///{tag}' }, {}, 2, /notes-url https:\/\/\/v0.1.1 is not a plain https URL/],
+    [{ 'INPUT_SOURCE-TAG': 'v0.2.0-rc.1' }, {}, 2, /check takes a stable release tag/],
+    [{ INPUT_KIND: 'plugin' }, {}, 2, /kind plugin is not one of/],
+    [{ GITHUB_REPOSITORY_ID: '42' }, {}, 1, /but the workflow runs in repository 42/],
+    [{ GITHUB_REPOSITORY: 'other/repo' }, {}, 1, /tact-app\/reminders does not match repository other\/repo/],
+    [{ INPUT_COMMAND: 'announce' }, {}, 2, /command must be publish or check/],
   ]
-  for (const [env, opts, expected] of cases) {
+  for (const [env, opts, wantCode, expected] of cases) {
     const r = await run(env, opts)
     try {
-      assert.notEqual(r.code, 0, String(expected))
+      assert.equal(r.code, wantCode, `${String(expected)}\n${r.logs.join('\n')}`)
       assert.match(r.logs.join('\n'), expected)
-      // a refusal sets decision refuse (exit 1); a usage error, nothing (exit 2)
-      assert.equal(r.out, r.code === 1 ? 'decision=refuse\nchanged=false\n' : '', String(expected))
+      assert.equal(r.out, wantCode === 1 ? 'decision=refuse\nchanged=false\n' : '', String(expected))
     } finally {
       r.cleanup()
     }
   }
 })
 
+test('check requires exactly one of event-file or repository-file, with no fallback to GITHUB_EVENT_PATH', async () => {
+  // missing both, even when GITHUB_EVENT_PATH is set
+  const none = await run({ 'INPUT_EVENT-FILE': '', 'INPUT_REPOSITORY-FILE': '', GITHUB_EVENT_PATH: 'event.json' })
+  try {
+    assert.equal(none.code, 2, none.logs.join('\n'))
+    assert.match(none.logs.join('\n'), /one of event-file or repository-file is required/)
+    assert.equal(none.out, '')
+  } finally {
+    none.cleanup()
+  }
+
+  // both set
+  const both = await run({ 'INPUT_EVENT-FILE': 'event.json', 'INPUT_REPOSITORY-FILE': 'event.json' })
+  try {
+    assert.equal(both.code, 2, both.logs.join('\n'))
+    assert.match(both.logs.join('\n'), /event-file and repository-file exclude each other/)
+    assert.equal(both.out, '')
+  } finally {
+    both.cleanup()
+  }
+
+  // schedule event without .repository
+  const sched = await run({}, { event: { schedule: '0 7 1 * *' } })
+  try {
+    assert.equal(sched.code, 2, sched.logs.join('\n'))
+    assert.match(sched.logs.join('\n'), /event payload has no repository object.*pass repository-file instead/)
+  } finally {
+    sched.cleanup()
+  }
+
+  // missing required fields on repository object
+  const { topics: _t, ...noTopics } = REPO
+  const badRepo = await run({}, { repo: noTopics })
+  try {
+    assert.equal(badRepo.code, 2, badRepo.logs.join('\n'))
+    assert.match(badRepo.logs.join('\n'), /topics is required/)
+  } finally {
+    badRepo.cleanup()
+  }
+})
+
+test('check rejects foreign inputs as UsageError (exit 2) and ignores github-token and dry-run=false', async () => {
+  for (const [env, expected] of [
+    [{ 'INPUT_CATALOG-REPOSITORY': CATALOG }, /check does not take the input\(s\): catalog-repository/],
+    [{ INPUT_TOKEN: 'secret' }, /check does not take the input\(s\): token/],
+    [{ 'INPUT_DRY-RUN': 'true' }, /check does not take the input\(s\): dry-run/],
+    [{ INPUT_LINKS: '[]' }, /check does not take the input\(s\): links/],
+    [{ 'INPUT_LINK-FILE': '.hub-links/changelog.json' }, /check does not take the input\(s\): link-file/],
+  ]) {
+    const r = await run(env)
+    try {
+      assert.equal(r.code, 2, `${String(expected)}\n${r.logs.join('\n')}`)
+      assert.match(r.logs.join('\n'), expected)
+      assert.equal(r.out, '')
+    } finally {
+      r.cleanup()
+    }
+  }
+})
+
+test('publish and link reject event-file and repository-file as UsageError (exit 2)', async () => {
+  for (const command of ['publish', 'link']) {
+    for (const key of ['INPUT_EVENT-FILE', 'INPUT_REPOSITORY-FILE']) {
+      const logs = []
+      const code = await main(
+        {
+          INPUT_COMMAND: command,
+          'INPUT_CATALOG-REPOSITORY': CATALOG,
+          INPUT_TOKEN: 't',
+          'INPUT_SOURCE-TAG': TAG,
+          [key]: 'event.json',
+        },
+        { log: (m) => logs.push(m) },
+      )
+      assert.equal(code, 2, `${command} ${key}`)
+    }
+  }
+})
+
 test('check drops from the card what the schema would refuse, with a warning, as publish does', async () => {
-  const r = await run({}, { repo: { id: CALLER_ID, full_name: CALLER, description: 'ℹ️ Info.', homepage: 'https:///' } })
+  const r = await run({}, { repo: { ...REPO, description: 'ℹ️ Info.', homepage: 'https:///' } })
   try {
     assert.equal(r.code, 0)
     const log = r.logs.join('\n')
@@ -149,146 +251,124 @@ test('an empty thumb input checks a release without a picture', async () => {
   }
 })
 
-// --- the early check of the name: ownership.yml of the changelog repository
-
-const OWNED = `reminders: {"${CALLER_ID}": "${CALLER}"}\n`
-const raw = (text, status = 200) => {
-  const calls = []
-  const fetch = async (url) => (calls.push(url), { ok: status === 200, status, text: async () => text })
-  return { fetch, calls }
-}
-
-test('check with catalog-repository says the name is yours, from the public file without a token', async () => {
-  const { fetch, calls } = raw(OWNED)
-  const r = await run({ 'INPUT_CATALOG-REPOSITORY': 'octolab/changelog' }, { fetch })
-  try {
-    assert.equal(r.code, 0, r.logs.join('\n'))
-    assert.deepEqual(calls, ['https://raw.githubusercontent.com/octolab/changelog/HEAD/ownership.yml'])
-    assert.ok(r.logs.includes('octolab/changelog: reminders: yours'))
-    assert.ok(!r.logs.some((l) => l.startsWith('::notice')))
-  } finally {
-    r.cleanup()
-  }
-})
-
-test('check with catalog-repository says a free name is claimed by the first publication', async () => {
-  for (const text of ['', 'alpha: {"5": "acme/alpha"}\n']) {
-    const r = await run({ 'INPUT_CATALOG-REPOSITORY': 'octolab/changelog' }, { fetch: raw(text).fetch })
-    try {
-      assert.equal(r.code, 0, r.logs.join('\n'))
-      assert.ok(r.logs.includes('octolab/changelog: reminders: free, claimed by the first publication; a maintainer can reserve it now'), r.logs.join('\n'))
-      assert.ok(!r.logs.some((l) => l.startsWith('::')), r.logs.join('\n'))
-    } finally {
-      r.cleanup()
-    }
-  }
-})
-
-test('check with catalog-repository refuses a name held by another repository', async () => {
-  const r = await run({ 'INPUT_CATALOG-REPOSITORY': 'octolab/changelog' }, { fetch: raw('reminders: {"7": "octolab/reminders"}\n').fetch })
-  try {
-    assert.equal(r.code, 1)
-    assert.equal(r.out, 'decision=refuse\nchanged=false\n')
-    assert.ok(r.logs.includes('::error::octolab/changelog: reminders: held by octolab/reminders (repository 7)'), r.logs.join('\n'))
-  } finally {
-    r.cleanup()
-  }
-})
-
-test('check reads ownership.yml of a private changelog repository through the API with the github-token', async () => {
-  const calls = []
-  const contents = async (path) => (calls.push(path), { type: 'file', encoding: 'base64', content: Buffer.from(OWNED).toString('base64') })
-  const r = await run({ 'INPUT_CATALOG-REPOSITORY': 'octolab/changelog' }, { fetch: raw('404: Not Found', 404).fetch, contents })
-  try {
-    assert.equal(r.code, 0, r.logs.join('\n'))
-    assert.deepEqual(calls, ['/repos/octolab/changelog/contents/ownership.yml'])
-    assert.ok(r.logs.includes('octolab/changelog: reminders: yours'))
-  } finally {
-    r.cleanup()
-  }
-})
-
-test('check warns when ownership.yml is not readable, and passes nothing silently', async () => {
-  const offline = async () => {
-    throw new Error('getaddrinfo ENOTFOUND')
-  }
-  const denied = async () => {
-    throw Object.assign(new Error('GET contents: 404'), { status: 404 })
-  }
-  const W = '::warning title=changelog-action::'
-  const cases = [
-    // the token sees no such repository: a private showcase it cannot read
-    [{ fetch: raw('404: Not Found', 404).fetch }, `${W}not checked: ownership.yml of octolab/changelog is not readable`],
-    [{ fetch: offline, contents: denied }, `${W}not checked: ownership.yml of octolab/changelog is not readable`],
-  ]
-  for (const [opts, expected] of cases) {
-    const r = await run({ 'INPUT_CATALOG-REPOSITORY': 'octolab/changelog' }, opts)
-    try {
-      assert.equal(r.code, 0, r.logs.join('\n'))
-      assert.ok(r.logs.includes(expected), r.logs.join('\n'))
-    } finally {
-      r.cleanup()
-    }
-  }
-})
-
-test('check refuses an ownership.yml that breaks the grammar, as the publication would', async () => {
-  const r = await run({ 'INPUT_CATALOG-REPOSITORY': 'octolab/changelog' }, { fetch: raw('reminders: 1\n').fetch })
-  try {
-    assert.equal(r.code, 1)
-    assert.equal(r.out, 'decision=refuse\nchanged=false\n')
-    assert.ok(r.logs.includes('::error::octolab/changelog: ownership.yml:1: expected <name>: {"<repository id>": "owner/repo"}'), r.logs.join('\n'))
-  } finally {
-    r.cleanup()
-  }
-})
-
-test('check warns that a readable changelog repository has no ownership.yml', async () => {
-  const r = await run({ 'INPUT_CATALOG-REPOSITORY': 'octolab/changelog' }, { fetch: raw('404: Not Found', 404).fetch, contents: async () => null, showcase: { id: 1, full_name: 'octolab/changelog' } })
-  try {
-    assert.equal(r.code, 0, r.logs.join('\n'))
-    assert.ok(r.logs.includes('::warning title=changelog-action::octolab/changelog: ownership.yml is missing; every showcase holds its names in it'), r.logs.join('\n'))
-  } finally {
-    r.cleanup()
-  }
-})
-
-test('check without catalog-repository reads no changelog repository; a malformed one is a usage error', async () => {
-  const r = await run()
-  try {
-    assert.equal(r.code, 0)
-    assert.deepEqual(r.logs.filter((l) => /ownership|not checked/.test(l)), ['ownership.yml is not checked: no catalog-repository'])
-  } finally {
-    r.cleanup()
-  }
-  const bad = await run({ 'INPUT_CATALOG-REPOSITORY': 'changelog' })
-  try {
-    assert.equal(bad.code, 2)
-    assert.match(bad.logs.join('\n'), /catalog-repository changelog is not owner\/name/)
-  } finally {
-    bad.cleanup()
-  }
-})
-
-test('the shipped action checks a release from another directory with its own CUE files', t => {
-  const root = workspace()
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+test('bundled action and CLI run zero-network offline without cue on PATH and block every outbound request', (t) => {
+  const root = workspace(
+    { 'docs/content/changelog/v0.1.1.md': NOTE, 'docs/public/thumb.png': png(2400, 1260) },
+    { event: { repository: REPO }, repo: REPO },
+  )
+  const emptyTemp = mkdtempSync(join(tmpdir(), 'changelog-offline-temp-'))
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(emptyTemp, { recursive: true, force: true })
+  })
   cpSync(new URL('../dist/', import.meta.url), join(root, 'dist'), { recursive: true })
-  const mock = join(root, 'fixture.mjs')
-  writeFileSync(mock, `globalThis.fetch = async () => Response.json(${JSON.stringify(world().repo)})\n`)
-  const run = () => spawnSync(process.execPath, ['--import', mock, join(root, 'dist/scripts/action.mjs')], {
-    cwd: tmpdir(), encoding: 'utf8',
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: pkg.name, version: pkg.version, type: 'module' }))
+
+  // Preload script that fails immediately on ANY network attempt
+  const blocker = join(root, 'block-network.mjs')
+  writeFileSync(
+    blocker,
+    `import http from 'node:http'
+import https from 'node:https'
+import net from 'node:net'
+import tls from 'node:tls'
+import dns from 'node:dns'
+const fail = (what) => () => { throw new Error('FORBIDDEN_NETWORK_CALL: ' + what) }
+globalThis.fetch = fail('fetch')
+http.request = fail('http.request')
+http.get = fail('http.get')
+https.request = fail('https.request')
+https.get = fail('https.get')
+net.connect = fail('net.connect')
+net.createConnection = fail('net.createConnection')
+tls.connect = fail('tls.connect')
+dns.lookup = fail('dns.lookup')
+`,
+  )
+
+  const output = join(emptyTemp, 'github_output')
+  const baseEnv = {
+    // Only node binary dir on PATH so cue is guaranteed absent
+    PATH: dirname(process.execPath),
+    HTTP_PROXY: 'http://127.0.0.1:1',
+    HTTPS_PROXY: 'http://127.0.0.1:1',
+    ALL_PROXY: 'http://127.0.0.1:1',
+    NO_PROXY: '',
+    GITHUB_TOKEN: '',
+    GH_TOKEN: '',
+    RUNNER_TEMP: emptyTemp,
+    GITHUB_WORKSPACE: root,
+    GITHUB_OUTPUT: output,
+    GITHUB_REPOSITORY: CALLER,
+    GITHUB_REPOSITORY_ID: String(CALLER_ID),
+    GITHUB_REF: `refs/tags/${TAG}`,
+    GITHUB_SHA: 'a'.repeat(40),
+  }
+
+  // 1. Valid bundled action check with event-file
+  writeFileSync(output, '')
+  const validAction = spawnSync(process.execPath, ['--import', blocker, join(root, 'dist/scripts/action.mjs')], {
+    cwd: tmpdir(),
+    encoding: 'utf8',
     env: {
-      PATH: process.env.PATH, CUE_BIN: cue, RUNNER_TEMP: root, GITHUB_WORKSPACE: root,
-      GITHUB_REPOSITORY: CALLER, GITHUB_REPOSITORY_ID: String(CALLER_ID),
-      INPUT_COMMAND: 'check', 'INPUT_SOURCE-TAG': TAG,
+      ...baseEnv,
+      INPUT_COMMAND: 'check',
+      'INPUT_EVENT-FILE': 'event.json',
+      'INPUT_SOURCE-TAG': TAG,
+      INPUT_THUMB: 'docs/public/thumb.png',
+      'INPUT_NOTES-URL': 'https://reminders.octolab.org/changelog/{tag}/',
     },
   })
-  const valid = run()
-  assert.equal(valid.status, 0, valid.stdout + valid.stderr)
-  assert.match(valid.stdout, /"type": "changelog"/)
-  writeFileSync(join(root, 'dist/schema/hugs/restrict.cue'), 'package hugs\n#ChangelogVersion: {added!: string}\n')
-  const invalid = run()
-  assert.equal(invalid.status, 1)
-  assert.match(invalid.stdout + invalid.stderr, /added: field is required/)
+  assert.equal(validAction.status, 0, validAction.stdout + validAction.stderr)
+  assert.doesNotMatch(validAction.stdout + validAction.stderr, /FORBIDDEN_NETWORK_CALL/)
+  assert.match(validAction.stdout, /"type": "changelog"/)
+  const outText = readFileSync(output, 'utf8')
+  assert.match(outText, /^decision=pass\nchanged=false\nproject=reminders\ntitle=v0\.1\.1 — Deadline windows for you and your agents\.\nbody-file=.+\n$/)
+
+  // 2. Malformed / foreign inputs on bundled action check make zero network calls and exit 2
+  const foreignAction = spawnSync(process.execPath, ['--import', blocker, join(root, 'dist/scripts/action.mjs')], {
+    cwd: tmpdir(),
+    encoding: 'utf8',
+    env: {
+      ...baseEnv,
+      INPUT_COMMAND: 'check',
+      'INPUT_EVENT-FILE': 'event.json',
+      'INPUT_CATALOG-REPOSITORY': CATALOG,
+      'INPUT_SOURCE-TAG': TAG,
+    },
+  })
+  assert.equal(foreignAction.status, 2, foreignAction.stdout + foreignAction.stderr)
+  assert.doesNotMatch(foreignAction.stdout + foreignAction.stderr, /FORBIDDEN_NETWORK_CALL/)
+  assert.match(foreignAction.stdout, /check does not take the input\(s\): catalog-repository/)
+
+  // 3. Valid bundled CLI preview via stdin (--repository-file -)
+  const validCli = spawnSync(
+    process.execPath,
+    ['--import', blocker, join(root, 'dist/bin/changelog-action.mjs'), 'preview', '--root', root, '--repository-file', '-', '--notes-url', 'https://reminders.octolab.org/changelog/{tag}/'],
+    {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+      input: JSON.stringify(REPO),
+      env: baseEnv,
+    },
+  )
+  assert.equal(validCli.status, 0, validCli.stdout + validCli.stderr)
+  assert.doesNotMatch(validCli.stdout + validCli.stderr, /FORBIDDEN_NETWORK_CALL/)
+  assert.match(validCli.stdout, /preview: history\/reminders\/\d{4}-\d{2}-\d{2}-v0\.1\.1\.json would be announced for tact-app\/reminders v0\.1\.1/)
+
+  // 4. Malformed JSON on bundled CLI preview via stdin exits 2 with zero network calls
+  const badCli = spawnSync(
+    process.execPath,
+    ['--import', blocker, join(root, 'dist/bin/changelog-action.mjs'), 'preview', '--root', root, '--repository-file', '-'],
+    {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+      input: '{not json',
+      env: baseEnv,
+    },
+  )
+  assert.equal(badCli.status, 2, badCli.stdout + badCli.stderr)
+  assert.doesNotMatch(badCli.stdout + badCli.stderr, /FORBIDDEN_NETWORK_CALL/)
+  assert.match(badCli.stderr, /not valid JSON/)
 })

@@ -1,10 +1,121 @@
 #!/usr/bin/env node
 
 // scripts/cli.mjs
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { readdirSync as readdirSync4, readFileSync as readFileSync4, rmSync as rmSync3, statSync as statSync2 } from "node:fs";
+import { readdirSync as readdirSync4, readFileSync as readFileSync5, rmSync as rmSync3, statSync as statSync3 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { join as join6, resolve as resolve2 } from "node:path";
+import { join as join6, resolve as resolve3 } from "node:path";
+
+// node_modules/@octolab/hugs/record-core/cue.mjs
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+var CUE_VERSION = "v0.18.0";
+var CUE_SHA256 = {
+  "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
+  "darwin-arm64": "9f8959a8a8bee82db08facd890b138f285c0b850b8b18125086761c0fded58a5",
+  "linux-amd64": "6f763cc20c42174344fbead70737714d63a50c3fa7ec71179e67974c4f9c5f81",
+  "linux-arm64": "20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451"
+};
+var CueError = class extends Error {
+};
+function cuePlatform(platform = process.platform, arch = process.arch) {
+  const os = { darwin: "darwin", linux: "linux" }[platform];
+  const cpu = { x64: "amd64", arm64: "arm64" }[arch];
+  return os && cpu ? `${os}-${cpu}` : null;
+}
+function onPath(env) {
+  try {
+    const out = execFileSync("cue", ["version"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out.split("\n")[0].trim() === `cue version ${CUE_VERSION}` ? "cue" : null;
+  } catch {
+    return null;
+  }
+}
+function trusted(path, kind) {
+  let st;
+  try {
+    st = lstatSync(path);
+  } catch {
+    return false;
+  }
+  if (kind === "dir" ? !st.isDirectory() : !st.isFile()) return false;
+  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return false;
+  return (st.mode & 18) === 0;
+}
+async function step(what, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof CueError) throw err;
+    throw new CueError(`${what}: ${String(err.stderr || err.message).trim()}`);
+  }
+}
+async function ensureCue({ env = process.env, fetcher = fetch, platform = process.platform, arch = process.arch } = {}) {
+  if (env.CUE_BIN) return env.CUE_BIN;
+  const local = onPath(env);
+  if (local) return local;
+  const p = cuePlatform(platform, arch);
+  if (!p) throw new CueError(`cue ${CUE_VERSION} has no pinned build for ${platform}/${arch}; run the job on Linux or macOS`);
+  const base = env.RUNNER_TEMP || tmpdir();
+  const cache = join(base, `octolab-cue-${CUE_VERSION}-${p}`);
+  const bin = join(cache, "cue");
+  try {
+    mkdirSync(cache, { recursive: true, mode: 448 });
+  } catch {
+  }
+  const ours = trusted(cache, "dir");
+  if (ours && trusted(bin, "file")) return bin;
+  const [os, cpu] = p.split("-");
+  const name = `cue_${CUE_VERSION}_${os}_${cpu}.tar.gz`;
+  const res = await step(`downloading ${name}`, () => fetcher(`https://github.com/cue-lang/cue/releases/download/${CUE_VERSION}/${name}`, { signal: AbortSignal.timeout(12e4) }));
+  if (!res.ok) throw new CueError(`downloading ${name}: ${res.status}`);
+  const bytes = await step(`downloading ${name}`, async () => Buffer.from(await res.arrayBuffer()));
+  const sum = createHash("sha256").update(bytes).digest("hex");
+  if (sum !== CUE_SHA256[p]) throw new CueError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`);
+  const own = await step(`unpacking ${name}`, () => mkdtempSync(join(ours ? cache : base, "octolab-cue-")));
+  let keep = false;
+  try {
+    await step(`unpacking ${name}`, () => {
+      const archive = join(own, name);
+      writeFileSync(archive, bytes);
+      execFileSync("tar", ["-xzf", archive, "-C", own, "cue"], { stdio: ["ignore", "ignore", "pipe"] });
+      rmSync(archive, { force: true });
+    });
+    if (!ours) {
+      keep = true;
+      return join(own, "cue");
+    }
+    await step(`caching ${name}`, () => renameSync(join(own, "cue"), bin));
+  } finally {
+    if (!keep) rmSync(own, { recursive: true, force: true });
+  }
+  return bin;
+}
+function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
+  try {
+    execFileSync(cue, ["vet", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer });
+    return [];
+  } catch (err) {
+    if (err.status === void 0 || err.status === null) throw new CueError(`running ${cue} vet: ${err.message}`);
+    const text = `${err.stderr || ""}${err.stdout || ""}`.trim();
+    return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
+  }
+}
+function schemaDirectory(caller = import.meta.url) {
+  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
+  return dirname(fileURLToPath(new URL("core.cue", url)));
+}
+function schemaFiles(directory) {
+  return readdirSync(directory).filter((name) => name.endsWith(".cue")).sort().map((name) => join(directory, name));
+}
+function vetFiles(cue, definition, schemas, files, options) {
+  if (files.length === 0) return [];
+  const positional = [...schemas, ...files].map((file) => file.startsWith("-") ? `./${file}` : file);
+  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
+}
 
 // scripts/check.mjs
 import { readdirSync as readdirSync2, readFileSync, statSync } from "node:fs";
@@ -316,118 +427,6 @@ import { mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeF
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join2 } from "node:path";
 
-// node_modules/@octolab/hugs/record-core/cue.mjs
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-var CUE_VERSION = "v0.18.0";
-var CUE_SHA256 = {
-  "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
-  "darwin-arm64": "9f8959a8a8bee82db08facd890b138f285c0b850b8b18125086761c0fded58a5",
-  "linux-amd64": "6f763cc20c42174344fbead70737714d63a50c3fa7ec71179e67974c4f9c5f81",
-  "linux-arm64": "20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451"
-};
-var CueError = class extends Error {
-};
-function cuePlatform(platform = process.platform, arch = process.arch) {
-  const os = { darwin: "darwin", linux: "linux" }[platform];
-  const cpu = { x64: "amd64", arm64: "arm64" }[arch];
-  return os && cpu ? `${os}-${cpu}` : null;
-}
-function onPath(env) {
-  try {
-    const out = execFileSync("cue", ["version"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    return out.split("\n")[0].trim() === `cue version ${CUE_VERSION}` ? "cue" : null;
-  } catch {
-    return null;
-  }
-}
-function trusted(path, kind) {
-  let st;
-  try {
-    st = lstatSync(path);
-  } catch {
-    return false;
-  }
-  if (kind === "dir" ? !st.isDirectory() : !st.isFile()) return false;
-  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return false;
-  return (st.mode & 18) === 0;
-}
-async function step(what, fn) {
-  try {
-    return await fn();
-  } catch (err) {
-    if (err instanceof CueError) throw err;
-    throw new CueError(`${what}: ${String(err.stderr || err.message).trim()}`);
-  }
-}
-async function ensureCue({ env = process.env, fetcher = fetch, platform = process.platform, arch = process.arch } = {}) {
-  if (env.CUE_BIN) return env.CUE_BIN;
-  const local = onPath(env);
-  if (local) return local;
-  const p = cuePlatform(platform, arch);
-  if (!p) throw new CueError(`cue ${CUE_VERSION} has no pinned build for ${platform}/${arch}; run the job on Linux or macOS`);
-  const base = env.RUNNER_TEMP || tmpdir();
-  const cache = join(base, `octolab-cue-${CUE_VERSION}-${p}`);
-  const bin = join(cache, "cue");
-  try {
-    mkdirSync(cache, { recursive: true, mode: 448 });
-  } catch {
-  }
-  const ours = trusted(cache, "dir");
-  if (ours && trusted(bin, "file")) return bin;
-  const [os, cpu] = p.split("-");
-  const name = `cue_${CUE_VERSION}_${os}_${cpu}.tar.gz`;
-  const res = await step(`downloading ${name}`, () => fetcher(`https://github.com/cue-lang/cue/releases/download/${CUE_VERSION}/${name}`, { signal: AbortSignal.timeout(12e4) }));
-  if (!res.ok) throw new CueError(`downloading ${name}: ${res.status}`);
-  const bytes = await step(`downloading ${name}`, async () => Buffer.from(await res.arrayBuffer()));
-  const sum = createHash("sha256").update(bytes).digest("hex");
-  if (sum !== CUE_SHA256[p]) throw new CueError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`);
-  const own = await step(`unpacking ${name}`, () => mkdtempSync(join(ours ? cache : base, "octolab-cue-")));
-  let keep = false;
-  try {
-    await step(`unpacking ${name}`, () => {
-      const archive = join(own, name);
-      writeFileSync(archive, bytes);
-      execFileSync("tar", ["-xzf", archive, "-C", own, "cue"], { stdio: ["ignore", "ignore", "pipe"] });
-      rmSync(archive, { force: true });
-    });
-    if (!ours) {
-      keep = true;
-      return join(own, "cue");
-    }
-    await step(`caching ${name}`, () => renameSync(join(own, "cue"), bin));
-  } finally {
-    if (!keep) rmSync(own, { recursive: true, force: true });
-  }
-  return bin;
-}
-function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
-  try {
-    execFileSync(cue, ["vet", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer });
-    return [];
-  } catch (err) {
-    if (err.status === void 0 || err.status === null) throw new CueError(`running ${cue} vet: ${err.message}`);
-    const text = `${err.stderr || ""}${err.stdout || ""}`.trim();
-    return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
-  }
-}
-function schemaDirectory(caller = import.meta.url) {
-  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
-  return dirname(fileURLToPath(new URL("core.cue", url)));
-}
-function schemaFiles(directory) {
-  return readdirSync(directory).filter((name) => name.endsWith(".cue")).sort().map((name) => join(directory, name));
-}
-function vetFiles(cue, definition, schemas, files, options) {
-  if (files.length === 0) return [];
-  const positional = [...schemas, ...files].map((file) => file.startsWith("-") ? `./${file}` : file);
-  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
-}
-
 // node_modules/@octolab/hugs/record-core/contract.mjs
 var CONTRACT = 1;
 
@@ -519,6 +518,230 @@ function releaseRecord(r) {
   };
 }
 var canonical = (record) => JSON.stringify(record, null, 2).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) + "\n";
+var isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var REPO_FORM = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+var SHA_FORM = /^[0-9a-f]{40}$/;
+var TIME_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+var WRITTEN_BY_FORM = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+@v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+var EMOJI_FORBIDDEN = /[\x00-\x7f\p{L}\p{N}\p{Z}\p{Cc}]/u;
+var LINE_FORBIDDEN = /[\p{Cc}\u2028\u2029]/u;
+var ASCII_WS_START = /^[^ \t\n\f\r]/;
+var ASCII_WS_END = /[^ \t\n\f\r]$/;
+var ASCII_WS_DOUBLE = /[ \t\n\f\r]{2}/;
+var REF_TAG_FORM = /^[^ \t\n\f\r]+$/;
+var PLATFORM_FORM = /^[a-z0-9]+\/[a-z0-9]+$/;
+var VANITY_NAME_FORM = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
+var VANITY_MODULE_FORM = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(\/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)*$/;
+var VANITY_PACKAGE_FORM = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(\/[A-Za-z0-9._~+-]+)*$/;
+var VANITY_CMD_FORBIDDEN = /\/cmd\/(testdata|vendor)$/;
+var VANITY_CMD_NAME_FORM = /^[A-Za-z0-9~+-][A-Za-z0-9._~+-]*$/;
+var LINK_SLOGAN_FORBIDDEN_WS = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/;
+var VERSION_KEYS = ["schema", "type", "kind", "project", "repository", "repository_id", "tag", "sha", "milestone", "published_at", "slogan", "description", "links", "thumb", "written_by", "neighbors"];
+var PROJECT_KEYS = ["name", "emoji", "about", "url", "kind"];
+var LINKS_KEYS = ["release", "notes", "page"];
+var INSTALL_REF_KEYS = ["type", "showcase", "name", "tag", "since", "platforms"];
+var BREW_REF_KEYS = ["type", "showcase", "name", "tag", "package", "service"];
+var VANITY_REF_KEYS = ["type", "showcase", "name", "tag", "module", "main_packages"];
+var SKILLS_REF_KEYS = ["type", "showcase", "name", "tag", "skills"];
+var CHANGELOG_REF_KEYS = ["type", "showcase", "name", "tag", "notes", "slogan"];
+var isChangelogLine = (s) => typeof s === "string" && s.length > 0 && ASCII_WS_START.test(s) && ASCII_WS_END.test(s) && !LINE_FORBIDDEN.test(s) && !ASCII_WS_DOUBLE.test(s);
+var isChangelogSlogan = (s) => isChangelogLine(s) && [...s].length <= 48 && !/[^.]\.$/u.test(s);
+var isChangelogLinkSlogan = (s) => isChangelogSlogan(s) && !LINK_SLOGAN_FORBIDDEN_WS.test(s) && s !== ".";
+var isSortedUnique = (arr) => {
+  for (let i = 1; i < arr.length; i++) {
+    if (!(arr[i - 1] < arr[i])) return false;
+  }
+  return true;
+};
+var isRefTag = (v) => v === null || typeof v === "string" && REF_TAG_FORM.test(v);
+function validateNeighbor(n, prefix, errors) {
+  switch (n.type) {
+    case "install":
+      checkExactKeys(n, INSTALL_REF_KEYS, prefix, errors);
+      if (typeof n.showcase !== "string" || !REPO_FORM.test(n.showcase)) errors.push(`${prefix}showcase: must match #Repository`);
+      if (typeof n.name !== "string" || !NAME.test(n.name) || n.name.length > 64) errors.push(`${prefix}name: must match #InstallName`);
+      if (!isRefTag(n.tag)) errors.push(`${prefix}tag: must be non-whitespace string or null`);
+      if (n.since !== null && (typeof n.since !== "string" || !STABLE.test(n.since))) errors.push(`${prefix}since: must be #InstallTag or null`);
+      if (!Array.isArray(n.platforms) || n.platforms.length < 1 || !n.platforms.every((p) => typeof p === "string" && PLATFORM_FORM.test(p)) || !isSortedUnique(n.platforms)) {
+        errors.push(`${prefix}platforms: must match #InstallPlatforms`);
+      }
+      return;
+    case "brew":
+      checkExactKeys(n, BREW_REF_KEYS, prefix, errors);
+      if (typeof n.showcase !== "string" || !REPO_FORM.test(n.showcase)) errors.push(`${prefix}showcase: must match #Repository`);
+      if (typeof n.name !== "string" || !NAME.test(n.name) || n.name.length > 100) errors.push(`${prefix}name: must match #BrewName`);
+      if (!isRefTag(n.tag)) errors.push(`${prefix}tag: must be non-whitespace string or null`);
+      if (n.package !== "formula" && n.package !== "cask") errors.push(`${prefix}package: must match #BrewPackage`);
+      if (typeof n.service !== "boolean") errors.push(`${prefix}service: must be boolean`);
+      return;
+    case "vanity": {
+      checkExactKeys(n, VANITY_REF_KEYS, prefix, errors);
+      if (typeof n.showcase !== "string" || !REPO_FORM.test(n.showcase)) errors.push(`${prefix}showcase: must match #Repository`);
+      if (typeof n.name !== "string" || !VANITY_NAME_FORM.test(n.name) || n.name.length > 64) errors.push(`${prefix}name: must match #VanityName`);
+      if (!isRefTag(n.tag)) errors.push(`${prefix}tag: must be non-whitespace string or null`);
+      const moduleOk = typeof n.module === "string" && VANITY_MODULE_FORM.test(n.module);
+      if (!moduleOk) errors.push(`${prefix}module: must match #VanityModule`);
+      if (!Array.isArray(n.main_packages)) {
+        errors.push(`${prefix}main_packages: expected an array`);
+      } else {
+        const allValid = n.main_packages.every((p) => {
+          if (typeof p !== "string" || !VANITY_PACKAGE_FORM.test(p) || VANITY_CMD_FORBIDDEN.test(p)) return false;
+          if (!moduleOk) return true;
+          return p === n.module || p.startsWith(`${n.module}/cmd/`) && VANITY_CMD_NAME_FORM.test(p.slice(n.module.length + 5));
+        });
+        if (!allValid || !isSortedUnique(n.main_packages)) errors.push(`${prefix}main_packages: must match #VanityMainPackages for module`);
+      }
+      return;
+    }
+    case "skills":
+      checkExactKeys(n, SKILLS_REF_KEYS, prefix, errors);
+      if (typeof n.showcase !== "string" || !REPO_FORM.test(n.showcase)) errors.push(`${prefix}showcase: must match #Repository`);
+      if (typeof n.name !== "string" || !NAME.test(n.name) || n.name.length > 64) errors.push(`${prefix}name: must match #SkillName`);
+      if (!isRefTag(n.tag)) errors.push(`${prefix}tag: must be non-whitespace string or null`);
+      if (!Array.isArray(n.skills) || n.skills.length < 1 || !n.skills.every((s) => typeof s === "string" && NAME.test(s) && s.length <= 64)) {
+        errors.push(`${prefix}skills: must be a non-empty list of #SkillName`);
+      }
+      return;
+    case "changelog":
+      checkExactKeys(n, CHANGELOG_REF_KEYS, prefix, errors);
+      if (typeof n.showcase !== "string" || !REPO_FORM.test(n.showcase)) errors.push(`${prefix}showcase: must match #Repository`);
+      if (typeof n.name !== "string" || !NAME.test(n.name)) errors.push(`${prefix}name: must match #ChangelogName`);
+      if (!isRefTag(n.tag)) errors.push(`${prefix}tag: must be non-whitespace string or null`);
+      if (n.notes !== null && !isSchemaURL(n.notes)) errors.push(`${prefix}notes: must be #URL or null`);
+      if (n.slogan !== null && !isChangelogLinkSlogan(n.slogan)) errors.push(`${prefix}slogan: must be #ChangelogLinkSlogan or null`);
+      return;
+    default:
+      errors.push(`${prefix}type: invalid neighbor type ${JSON.stringify(n.type)}`);
+  }
+}
+var isEmoji2 = (s) => {
+  if (typeof s !== "string") return false;
+  const len = [...s].length;
+  return len >= 1 && len <= 8 && !EMOJI_FORBIDDEN.test(s);
+};
+var isValidTime = (s) => {
+  if (typeof s !== "string" || !TIME_FORM.test(s)) return false;
+  const d = new Date(s);
+  return !Number.isNaN(d.getTime()) && d.toISOString().replace(".000Z", "Z") === s;
+};
+var isSchemaURL = (s) => typeof s === "string" && URL_FORM.test(s);
+function checkExactKeys(obj, required, prefix, errors) {
+  const keys = Object.keys(obj);
+  for (const k of required) {
+    if (!Object.hasOwn(obj, k)) errors.push(`${prefix}${k}: field is required`);
+  }
+  const allowed = new Set(required);
+  for (const k of keys) {
+    if (!allowed.has(k)) errors.push(`${prefix}${k}: field not allowed`);
+  }
+}
+function validateChangelogVersion(record) {
+  const errors = [];
+  if (!isPlainObject(record)) return ["record: expected an object"];
+  checkExactKeys(record, VERSION_KEYS, "", errors);
+  if (record.schema !== CONTRACT) errors.push(`schema: conflicting value ${JSON.stringify(record.schema)} (expected ${CONTRACT})`);
+  if (record.type !== TYPE) errors.push(`type: conflicting value ${JSON.stringify(record.type)} (expected "${TYPE}")`);
+  const validKind = ["release", "milestone", "revival"].includes(record.kind);
+  if (!validKind) errors.push(`kind: invalid value ${JSON.stringify(record.kind)}`);
+  if (!isPlainObject(record.project)) {
+    errors.push("project: expected an object");
+  } else {
+    checkExactKeys(record.project, PROJECT_KEYS, "project.", errors);
+    const p = record.project;
+    if (typeof p.name !== "string" || !NAME.test(p.name)) errors.push("project.name: must match #ChangelogName");
+    if (p.emoji !== null && !isEmoji2(p.emoji)) errors.push("project.emoji: must be #Emoji or null");
+    if (p.about !== null && !isChangelogLine(p.about)) errors.push("project.about: must be #ChangelogLine or null");
+    if (p.url !== null && !isSchemaURL(p.url)) errors.push("project.url: must be #URL or null");
+    if (p.kind !== null && (typeof p.kind !== "string" || !NAME.test(p.kind))) errors.push("project.kind: must be #Kind or null");
+  }
+  if (typeof record.repository !== "string" || !REPO_FORM.test(record.repository)) errors.push("repository: must match #Repository");
+  if (typeof record.repository_id !== "number" || !Number.isSafeInteger(record.repository_id) || record.repository_id <= 0) {
+    errors.push("repository_id: must be a positive safe integer");
+  }
+  if (record.tag !== null && (typeof record.tag !== "string" || !STABLE.test(record.tag))) errors.push("tag: must be #ChangelogTag or null");
+  if (record.sha !== null && (typeof record.sha !== "string" || !SHA_FORM.test(record.sha))) errors.push("sha: must be #SHA or null");
+  if (record.milestone !== null && (typeof record.milestone !== "string" || !NAME.test(record.milestone) || record.milestone === "revived")) {
+    errors.push('milestone: must be #ChangelogName (not "revived") or null');
+  }
+  const timeOk = isValidTime(record.published_at);
+  if (!timeOk) errors.push("published_at: must be #Time");
+  if (!isChangelogSlogan(record.slogan)) {
+    errors.push("slogan: must be #ChangelogSlogan");
+  }
+  if (record.description !== null && (!isChangelogLine(record.description) || [...record.description].length > 400)) {
+    errors.push("description: must be #ChangelogLine of at most 400 runes or null");
+  }
+  if (!isPlainObject(record.links)) {
+    errors.push("links: expected an object");
+  } else {
+    checkExactKeys(record.links, LINKS_KEYS, "links.", errors);
+    for (const k of LINKS_KEYS) {
+      if (record.links[k] !== null && !isSchemaURL(record.links[k])) errors.push(`links.${k}: must be #URL or null`);
+    }
+  }
+  if (record.written_by !== "manual" && (typeof record.written_by !== "string" || !WRITTEN_BY_FORM.test(record.written_by))) {
+    errors.push("written_by: must match #WrittenBy");
+  }
+  if (!Array.isArray(record.neighbors)) {
+    errors.push("neighbors: expected an array");
+  } else {
+    const seen = /* @__PURE__ */ new Set();
+    for (let i = 0; i < record.neighbors.length; i++) {
+      const n = record.neighbors[i];
+      if (!isPlainObject(n)) {
+        errors.push(`neighbors.${i}: expected an object`);
+        continue;
+      }
+      validateNeighbor(n, `neighbors.${i}.`, errors);
+      if (typeof n.type === "string" && typeof n.showcase === "string") {
+        const pair = `${n.type} ${n.showcase}`;
+        if (seen.has(pair)) errors.push(`neighbors.${i}: duplicate showcase ${pair}`);
+        seen.add(pair);
+      }
+    }
+  }
+  if (validKind) {
+    let key = null;
+    if (record.kind === "release") {
+      if (typeof record.tag !== "string") errors.push("tag: required for release");
+      if (typeof record.sha !== "string") errors.push("sha: required for release");
+      if (record.milestone !== null) errors.push("milestone: must be null for release");
+      if (isPlainObject(record.links)) {
+        const wantRelease = `https://github.com/${record.repository}/releases/tag/${record.tag}`;
+        if (record.links.release !== wantRelease) errors.push(`links.release: must be ${wantRelease}`);
+        if (record.links.page !== null) errors.push("links.page: must be null for release");
+      }
+      if (typeof record.tag === "string") key = record.tag;
+    } else if (record.kind === "milestone") {
+      if (record.tag !== null) errors.push("tag: must be null for milestone");
+      if (record.sha !== null) errors.push("sha: must be null for milestone");
+      if (typeof record.milestone !== "string") errors.push("milestone: required for milestone");
+      if (isPlainObject(record.links)) {
+        if (record.links.release !== null) errors.push("links.release: must be null for milestone");
+        if (record.links.notes !== null) errors.push("links.notes: must be null for milestone");
+      }
+      if (typeof record.milestone === "string") key = record.milestone;
+    } else if (record.kind === "revival") {
+      if (record.tag !== null) errors.push("tag: must be null for revival");
+      if (record.sha !== null) errors.push("sha: must be null for revival");
+      if (record.milestone !== null) errors.push("milestone: must be null for revival");
+      if (isPlainObject(record.links)) {
+        if (record.links.release !== null) errors.push("links.release: must be null for revival");
+        if (record.links.notes !== null) errors.push("links.notes: must be null for revival");
+      }
+      key = "revived";
+    }
+    if (timeOk && key !== null) {
+      const wantThumb = `${record.published_at.slice(0, 10)}-${key}.png`;
+      if (record.thumb !== null && record.thumb !== wantThumb) {
+        errors.push(`thumb: must be ${wantThumb} or null`);
+      }
+    } else if (record.thumb !== null && typeof record.thumb !== "string") {
+      errors.push("thumb: must be a string or null");
+    }
+  }
+  return errors;
+}
 
 // scripts/ownership.mjs
 var FILE = "ownership.yml";
@@ -553,28 +776,6 @@ function recordProblem(names2, name, id) {
   if (!owner) return `${name} has records but no line in ${FILE}`;
   if (owner.id !== id) return `repository ${id} does not hold ${name}; ${FILE} gives it to ${owner.label} (${owner.id})`;
   return null;
-}
-function standing(names2, { name, id }) {
-  const owner = names2.get(name);
-  if (!owner) return { status: "free", message: `${name}: free, claimed by the first publication; a maintainer can reserve it now` };
-  if (owner.id === id) return { status: "yours", message: `${name}: yours` };
-  return { status: "held", message: `${name}: held by ${owner.label} (repository ${owner.id})` };
-}
-async function readShowcaseFile(showcase, { fetch: fetch2 = globalThis.fetch, rest } = {}) {
-  try {
-    const res = await fetch2(`https://raw.githubusercontent.com/${showcase}/HEAD/${FILE}`, { signal: AbortSignal.timeout(3e4) });
-    if (res.ok) return { text: await res.text() };
-  } catch {
-  }
-  if (rest) {
-    try {
-      const res = await rest("GET", `/repos/${showcase}/contents/${FILE}`);
-      if (res && res.type === "file" && typeof res.content === "string") return { text: Buffer.from(res.content, "base64").toString("utf8") };
-      if (res === null && await rest("GET", `/repos/${showcase}`)) return { missing: `${showcase}: ${MISSING}` };
-    } catch {
-    }
-  }
-  return { unreadable: `not checked: ${FILE} of ${showcase} is not readable` };
 }
 
 // scripts/check.mjs
@@ -857,11 +1058,11 @@ function region({ channel = CHANNEL, uses, catalog, project, notesUrl, note: not
     `${INDENT}# /hub:link:${channel}`
   ];
 }
-function usesOf({ self, pin, version, kept, resolve: resolve3 = tagCommit }) {
+function usesOf({ self, pin, version, kept, resolve: resolve4 = tagCommit }) {
   if (self) return { uses: "./", note: null };
   const tag = `v${version}`;
   if (pin) return { uses: `${ACTION}@${pin} # ${tag}`, note: null };
-  const r = resolve3(tag);
+  const r = resolve4(tag);
   if (r.sha) return { uses: `${ACTION}@${r.sha} # ${tag}`, note: null };
   if (kept) return { uses: kept, note: `${ACTION} ${tag} could not be resolved to a commit (${r.why}); the commit the region pins is kept: ${kept.replace(`${ACTION}@`, "")}` };
   return { uses: `${ACTION}@${tag} # pin: sha after release`, note: `${ACTION} ${tag} could not be resolved to a commit (${r.why}); the step takes the tag for now: run connect again with the network to pin its commit` };
@@ -1034,10 +1235,139 @@ function workflowInputs(root, isAction) {
   return readdirSync3(dir).filter((f) => /\.ya?ml$/.test(f) && `.github/workflows/${f}` !== WORKFLOW).sort().flatMap((f) => stepInputs(readFileSync2(join4(dir, f), "utf8").split("\n"), isAction));
 }
 
+// scripts/event.mjs
+import { readFileSync as readFileSync3, statSync as statSync2 } from "node:fs";
+import { resolve } from "node:path";
+var REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+var VISIBILITIES = ["public", "private", "internal"];
+var EventInputError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "EventInputError";
+  }
+};
+var isPlainObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function validateRepository(repo, label = "repository", { requireVisibility = false } = {}) {
+  if (!isPlainObject2(repo)) throw new EventInputError(`${label}: expected a JSON object`);
+  if (typeof repo.id !== "number" || !Number.isSafeInteger(repo.id) || repo.id <= 0) {
+    throw new EventInputError(`${label}: id must be a positive safe integer`);
+  }
+  if (typeof repo.full_name !== "string" || !REPOSITORY.test(repo.full_name)) {
+    throw new EventInputError(`${label}: full_name must be owner/name`);
+  }
+  if (repo.topics === void 0) {
+    throw new EventInputError(`${label}: topics is required and must be an array of strings`);
+  }
+  if (!Array.isArray(repo.topics) || !repo.topics.every((t) => typeof t === "string")) {
+    throw new EventInputError(`${label}: topics must be an array of strings`);
+  }
+  for (const flag of ["is_template", "archived", "fork"]) {
+    if (typeof repo[flag] !== "boolean") {
+      throw new EventInputError(`${label}: ${flag} must be a boolean`);
+    }
+  }
+  for (const field of ["description", "homepage", "default_branch"]) {
+    if (repo[field] !== void 0 && repo[field] !== null && typeof repo[field] !== "string") {
+      throw new EventInputError(`${label}: ${field} must be a string or null`);
+    }
+  }
+  if (repo.private !== void 0 && typeof repo.private !== "boolean") {
+    throw new EventInputError(`${label}: private must be a boolean`);
+  }
+  if (repo.visibility === void 0) {
+    if (requireVisibility) {
+      throw new EventInputError(`${label}: visibility is required and must be one of ${VISIBILITIES.join(", ")}`);
+    }
+  } else if (typeof repo.visibility !== "string" || !VISIBILITIES.includes(repo.visibility)) {
+    throw new EventInputError(`${label}: visibility must be one of ${VISIBILITIES.join(", ")}`);
+  }
+  if (repo.license !== void 0 && repo.license !== null) {
+    if (!isPlainObject2(repo.license)) throw new EventInputError(`${label}: license must be an object or null`);
+    if (repo.license.spdx_id !== void 0 && repo.license.spdx_id !== null && typeof repo.license.spdx_id !== "string") {
+      throw new EventInputError(`${label}: license.spdx_id must be a string or null`);
+    }
+  }
+  if (repo.parent !== void 0 && repo.parent !== null) {
+    if (!isPlainObject2(repo.parent)) throw new EventInputError(`${label}: parent must be an object or null`);
+    if (repo.parent.full_name !== void 0 && repo.parent.full_name !== null && typeof repo.parent.full_name !== "string") {
+      throw new EventInputError(`${label}: parent.full_name must be a string or null`);
+    }
+  }
+  return repo;
+}
+function repositoryFromEvent(payload, label = "event-file", opts = {}) {
+  if (!isPlainObject2(payload)) throw new EventInputError(`${label}: expected a JSON object`);
+  if (!isPlainObject2(payload.repository)) {
+    throw new EventInputError(`${label}: event payload has no repository object (events such as schedule omit .repository; pass repository-file instead)`);
+  }
+  return validateRepository(payload.repository, `${label} (.repository)`, opts);
+}
+function checkRepositoryIdentity(repo, { repository, repositoryId } = {}) {
+  const refusals = [];
+  if (repository !== void 0 && repository !== null && repository !== "") {
+    if (String(repository).toLowerCase() !== repo.full_name.toLowerCase()) {
+      refusals.push(`${repo.full_name} does not match repository ${repository}`);
+    }
+  }
+  if (repositoryId !== void 0 && repositoryId !== null && repositoryId !== "") {
+    const wantId = Number(repositoryId);
+    if (!Number.isSafeInteger(wantId) || wantId <= 0 || wantId !== repo.id) {
+      refusals.push(`${repo.full_name} has id ${repo.id}, but the workflow runs in repository ${repositoryId}`);
+    }
+  }
+  return refusals;
+}
+function readJsonInput(path, label, { cwd, allowStdin = false, stdin }) {
+  let raw;
+  if (allowStdin && path === "-") {
+    try {
+      raw = stdin !== void 0 ? String(stdin) : readFileSync3(0, "utf8");
+    } catch (err) {
+      throw new EventInputError(`${label} -: ${err.message}`);
+    }
+  } else {
+    const resolved = resolve(cwd, path);
+    try {
+      if (!statSync2(resolved).isFile()) throw new EventInputError(`${label} ${path}: not a file`);
+      raw = readFileSync3(resolved, "utf8");
+    } catch (err) {
+      if (err instanceof EventInputError) throw err;
+      throw new EventInputError(`${label} ${path}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+    }
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new EventInputError(`${label} ${path}: not valid JSON`);
+  }
+  if (!isPlainObject2(parsed)) throw new EventInputError(`${label} ${path}: expected a JSON object`);
+  return parsed;
+}
+function loadRepository({
+  eventFile = "",
+  repositoryFile = "",
+  cwd = process.cwd(),
+  allowStdin = false,
+  stdin,
+  requireVisibility = false
+} = {}) {
+  const hasEvent = Boolean(eventFile);
+  const hasRepo = Boolean(repositoryFile);
+  if (hasEvent && hasRepo) throw new EventInputError("event-file and repository-file exclude each other");
+  if (!hasEvent && !hasRepo) throw new EventInputError("one of event-file or repository-file is required");
+  if (hasEvent) {
+    const payload2 = readJsonInput(eventFile, "event-file", { cwd, allowStdin, stdin });
+    return repositoryFromEvent(payload2, `event-file ${eventFile}`, { requireVisibility });
+  }
+  const payload = readJsonInput(repositoryFile, "repository-file", { cwd, allowStdin, stdin });
+  return validateRepository(payload, `repository-file ${repositoryFile}`, { requireVisibility });
+}
+
 // scripts/prepare.mjs
-import { readFileSync as readFileSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { readFileSync as readFileSync4, writeFileSync as writeFileSync4 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join5, resolve } from "node:path";
+import { join as join5, resolve as resolve2 } from "node:path";
 
 // scripts/attention.mjs
 var TITLE = "changelog-action";
@@ -1045,87 +1375,9 @@ var escapeData = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").rep
 var escapeProperty = (s) => escapeData(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
 var annotation = (kind, message, title) => `::${kind}${title ? ` title=${escapeProperty(title)}` : ""}::${escapeData(message)}`;
 
-// scripts/github.mjs
-var APIError = class extends Error {
-  constructor(message, status, body) {
-    super(message);
-    this.status = status;
-    this.body = body;
-  }
-};
-var TRANSIENT = /* @__PURE__ */ new Set([500, 502, 503, 504]);
-var sleep = (ms) => new Promise((resolve3) => setTimeout(resolve3, ms));
-var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
-function client(token, { env = process.env, wait = sleep, opaque = false } = {}) {
-  const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
-  const graphqlURL = env.GITHUB_GRAPHQL_URL || `${api}/graphql`;
-  const headers = {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "octomation-changelog-action",
-    ...token ? { Authorization: `Bearer ${token}` } : {}
-  };
-  const send = async (url, init) => {
-    const retry = init.method === "GET";
-    for (let attempt = 1; ; attempt++) {
-      let res;
-      try {
-        res = await fetch(url, { ...init, signal: AbortSignal.timeout(6e4) });
-      } catch (err) {
-        if (!retry || attempt >= 3) throw new APIError(`${init.method} ${url}: ${err.message}`, 0);
-        await wait(1e3 * attempt);
-        continue;
-      }
-      if (retry && TRANSIENT.has(res.status) && attempt < 3) {
-        await wait(1e3 * attempt);
-        continue;
-      }
-      return res;
-    }
-  };
-  const rest = async (method, path, body) => {
-    const res = await send(`${api}${path}`, {
-      method,
-      headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
-      body: body ? JSON.stringify(body) : void 0
-    });
-    if (res.status === 404 && method === "GET") return null;
-    const text = await res.text();
-    if (!res.ok) throw new APIError(opaque ? `${method} ${path}: ${res.status}` : `${method} ${path}: ${res.status} ${text.slice(0, 500)}`, res.status, text);
-    if (!text) return null;
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new APIError(opaque ? `${method} ${path}: ${res.status}, not JSON` : `${method} ${path}: ${res.status}, not JSON: ${text.slice(0, 200)}`, res.status, text);
-    }
-  };
-  const graphql = async (query, variables) => {
-    const res = await send(graphqlURL, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ query, variables })
-    });
-    const text = await res.text();
-    let json;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      throw new APIError(opaque ? `graphql: ${res.status}, not JSON` : `graphql: ${res.status} ${text.slice(0, 500)}`, res.status, text);
-    }
-    if (!res.ok || json.errors) {
-      const types = (json.errors || []).map((e) => e.type).filter(Boolean).join(", ");
-      const err = new APIError(opaque ? `graphql: ${res.status}${types ? ` ${types}` : ""}` : `graphql: ${res.status} ${JSON.stringify(json.errors || json).slice(0, 1e3)}`, res.status, text);
-      err.graphql = json.errors || [];
-      throw err;
-    }
-    return json.data;
-  };
-  return { rest, graphql };
-}
-
 // scripts/publish.mjs
 var KINDS2 = ["cli", "app", "action", "service", "library", "research", "catalog", "template", "site"];
-var REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+var REPOSITORY2 = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 function cardFrom(repo, caller, warn) {
   const card = describe(repo.description);
   for (const { field, code } of card.diagnostics) {
@@ -1162,7 +1414,7 @@ var refuse2 = (message) => {
 };
 function readFile(path) {
   try {
-    return readFileSync3(path);
+    return readFileSync4(path);
   } catch (err) {
     if (err.code === "ENOENT" || err.code === "EISDIR") return null;
     throw err;
@@ -1171,31 +1423,55 @@ function readFile(path) {
 async function prepare(opts, deps = {}) {
   const log = deps.log || console.log;
   const warn = deps.warn || ((m) => log(annotation("warning", m, TITLE)));
-  const { callerRepository: caller, sourceTag: tag, catalog } = opts;
-  if (!REPOSITORY.test(caller || "")) throw new UsageError(`the caller repository ${caller} is not owner/name`);
-  if (catalog && !REPOSITORY.test(catalog)) throw new UsageError(`catalog-repository ${catalog} is not owner/name`);
+  const { sourceTag: tag } = opts;
+  if (opts.catalog) throw new UsageError("check does not take catalog-repository; check makes no network calls and reads no changelog repository");
+  if (opts.callerRepository && !REPOSITORY2.test(opts.callerRepository)) {
+    throw new UsageError(`the caller repository ${opts.callerRepository} is not owner/name`);
+  }
   if (!STABLE.test(tag || "")) throw new UsageError(`tag ${tag}: check takes a stable release tag, vX.Y.Z`);
-  const project = opts.project || caller.split("/")[1].toLowerCase();
-  if (!NAME.test(project)) throw new UsageError(`project ${project} is not kebab-case; set the project input`);
   if (opts.kind && !KINDS2.includes(opts.kind)) throw new UsageError(`kind ${opts.kind} is not one of ${KINDS2.join(", ")}`);
   const notesUrl = opts.notesUrl ? opts.notesUrl.replaceAll("{tag}", tag) : null;
   if (notesUrl && !plainURL(notesUrl)) throw new UsageError(`notes-url ${notesUrl} is not a plain https URL with a host`);
   const workspace = opts.workspace || ".";
-  const notePath = opts.note.replaceAll("{tag}", tag);
-  const text = readFile(resolve(workspace, notePath));
+  let repo;
+  try {
+    if (opts.repo !== void 0) {
+      if (opts.eventFile || opts.repositoryFile) {
+        throw new UsageError("repo cannot be combined with event-file or repository-file");
+      }
+      repo = validateRepository(opts.repo, "repository");
+    } else {
+      repo = loadRepository({
+        eventFile: opts.eventFile,
+        repositoryFile: opts.repositoryFile,
+        cwd: workspace,
+        allowStdin: opts.allowStdin === true,
+        stdin: opts.stdin
+      });
+    }
+  } catch (err) {
+    if (err instanceof EventInputError) throw new UsageError(err.message);
+    throw err;
+  }
+  const identityRefusals = checkRepositoryIdentity(repo, {
+    repository: opts.callerRepository,
+    repositoryId: opts.repositoryId
+  });
+  if (identityRefusals.length) refuse2(identityRefusals.join("; "));
+  const caller = repo.full_name;
+  const project = opts.project || caller.split("/")[1].toLowerCase();
+  if (!NAME.test(project)) throw new UsageError(`project ${project} is not kebab-case; set the project input`);
+  const notePath = (opts.note || "docs/content/changelog/{tag}.md").replaceAll("{tag}", tag);
+  const text = readFile(resolve2(workspace, notePath));
   if (text === null) refuse2(`${notePath}: no release note for ${tag}`);
   const note2 = readNote(text.toString("utf8"), { tag, at: notePath });
   let thumb = null;
   if (opts.thumb) {
-    thumb = readFile(resolve(workspace, opts.thumb));
+    thumb = readFile(resolve2(workspace, opts.thumb));
     if (thumb === null) refuse2(`${opts.thumb}: no picture; set the thumb input to where the project keeps it, or to empty for none`);
     const problems = checkPicture(thumb);
     if (problems.length) refuse2(`${opts.thumb}: ${problems.join("; ")}`);
   }
-  const src = deps.sourceClient || client(opts.githubToken);
-  const repo = await src.rest("GET", `/repos/${encodePath(caller)}`);
-  if (!repo) refuse2(`${caller}: the repository is not readable with the github-token`);
-  if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) refuse2(`${caller} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
   const { emoji, about, url } = cardFrom(repo, caller, warn);
   const sha = /^[0-9a-f]{40}$/.test(opts.sourceSha || "") ? opts.sourceSha : "0".repeat(40);
   const record = releaseRecord({
@@ -1204,7 +1480,7 @@ async function prepare(opts, deps = {}) {
     about,
     kind: kindFrom(repo, caller, opts.kind, warn),
     url,
-    repository: repo.full_name || caller,
+    repository: caller,
     repositoryId: repo.id,
     tag,
     sha,
@@ -1220,23 +1496,16 @@ async function prepare(opts, deps = {}) {
   const { stem } = placeOf(record);
   const placed = placeProblems(project, stem, record, thumb);
   if (placed.length) refuse2(`the record of ${tag} would not pass the check of a changelog repository: ${placed.join("; ")}`);
-  const cue = deps.cue || await ensureCue();
-  const errors = (deps.vet || vet)(cue, bytes, VERSION_DEFINITION);
-  if (errors.length) refuse2(`the record of ${tag} would not pass ${VERSION_DEFINITION} of schema/hugs/:
+  const schemaErrors = validateChangelogVersion(record);
+  if (schemaErrors.length) refuse2(`the record of ${tag} would not pass ${VERSION_DEFINITION} of schema/hugs/:
+${schemaErrors.join("\n")}`);
+  if (deps.cue || deps.vet) {
+    const errors = (deps.vet || vet)(deps.cue, bytes, VERSION_DEFINITION);
+    if (errors.length) refuse2(`the record of ${tag} would not pass ${VERSION_DEFINITION} of schema/hugs/:
 ${errors.join("\n")}`);
+  }
   log(`${caller} ${tag}: the record its release would get passes:
 ${bytes.trimEnd()}`);
-  if (catalog) {
-    const read = await readShowcaseFile(catalog, { fetch: deps.fetch, rest: src.rest });
-    const parsed = read.text === void 0 ? null : parse(read.text);
-    if (!parsed) warn(read.missing || read.unreadable);
-    else if (parsed.error) refuse2(`${catalog}: ${parsed.error}`);
-    else {
-      const s = standing(parsed.names, { name: project, id: repo.id });
-      if (s.status === "held") refuse2(`${catalog}: ${s.message}`);
-      log(`${catalog}: ${s.message}`);
-    }
-  } else log(`${FILE} is not checked: no catalog-repository`);
   const bodyFile = opts.bodyFile || join5(tmpdir3(), `changelog-action-${project}-${tag}.md`);
   writeFileSync4(bodyFile, note2.body);
   return { title: note2.title, body: note2.body, bodyFile, path: recordPath(project, stem), project, record };
@@ -1245,12 +1514,24 @@ ${bytes.trimEnd()}`);
 // scripts/cli.mjs
 var USAGE = `usage: changelog-action check [--root DIR]
        changelog-action connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
-       changelog-action preview [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--catalog-repository OWNER/REPO] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]`;
-var VERSION = JSON.parse(readFileSync4(new URL("../package.json", import.meta.url), "utf8")).version;
+       changelog-action preview (--event-file FILE|- | --repository-file FILE|-) [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]`;
+var VERSION = JSON.parse(readFileSync5(new URL("../package.json", import.meta.url), "utf8")).version;
 var FLAGS = {
   check: ["--root"],
   connect: ["--root", "--channel", "--catalog-repository", "--project", "--notes-url", "--note", "--pin"],
-  preview: ["--root", "--tag", "--repository", "--catalog-repository", "--project", "--note", "--thumb", "--kind", "--notes-url"]
+  preview: ["--root", "--event-file", "--repository-file", "--tag", "--repository", "--project", "--note", "--thumb", "--kind", "--notes-url"]
+};
+var FORBIDDEN_FLAGS = {
+  check: {
+    "--catalog": "--catalog: not with check; use --root DIR to check a changelog checkout",
+    "--catalog-repository": "--catalog-repository: not with check; use --root DIR to check a changelog checkout",
+    "--hub": "--hub: not with check; use --root DIR to check a changelog checkout"
+  },
+  preview: {
+    "--catalog": "--catalog: not with preview; preview makes no network calls and reads no changelog repository",
+    "--catalog-repository": "--catalog-repository: not with preview; preview makes no network calls and reads no changelog repository",
+    "--hub": "--hub: not with preview; preview makes no network calls and reads no changelog repository"
+  }
 };
 function parse2(args) {
   const [command, ...rest] = args;
@@ -1261,10 +1542,13 @@ function parse2(args) {
     const eq = arg.indexOf("=");
     const flag = eq < 0 ? arg : arg.slice(0, eq);
     const value = eq < 0 ? rest[++i] : arg.slice(eq + 1);
+    if (FORBIDDEN_FLAGS[command]?.[flag]) return { error: FORBIDDEN_FLAGS[command][flag] };
     if (!FLAGS[command].includes(flag) || value === void 0 || value === "" && flag !== "--thumb") return { error: `unexpected ${arg}${eq < 0 && value !== void 0 ? ` ${value}` : ""}` };
     if (flag === "--root") opts.root = value;
     else if (flag === "--channel") opts.channel = value;
     else if (flag === "--catalog-repository") opts.catalog = value;
+    else if (flag === "--event-file") opts.eventFile = value;
+    else if (flag === "--repository-file") opts.repositoryFile = value;
     else if (flag === "--project") opts.project = value;
     else if (flag === "--notes-url") opts.notesUrl = value;
     else if (flag === "--note") opts.note = value;
@@ -1292,7 +1576,7 @@ function newestTag(root, note2 = DEFAULT_NOTE) {
   }
   const tags = names2.map((n) => name.exec(n)?.[1]).filter((t) => t && STABLE.test(t)).filter((t) => {
     try {
-      return statSync2(join6(root, note2.replaceAll("{tag}", t))).isFile();
+      return statSync3(join6(root, note2.replaceAll("{tag}", t))).isFile();
     } catch {
       return false;
     }
@@ -1303,23 +1587,12 @@ function newestTag(root, note2 = DEFAULT_NOTE) {
     return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
   })[0] ?? null;
 }
-function originOf(root) {
-  let url;
-  try {
-    url = execFileSync3("git", ["-C", root, "config", "--get", "remote.origin.url"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return null;
-  }
-  const m = /^(?:(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?github\.com(?::[0-9]+)?\/|[^@/:\s]+@github\.com:)([A-Za-z0-9-]+\/[A-Za-z0-9._-]+?)(?:\.git)?\/?$/i.exec(url);
-  return m ? m[1] : null;
-}
-async function preview(opts, { env, out, err, deps }) {
-  const root = resolve2(opts.root);
+async function preview(opts, { env, out, err, stdin, deps }) {
+  const root = resolve3(opts.root);
   const note2 = opts.note || DEFAULT_NOTE;
   const tag = opts.tag || newestTag(root, note2);
   if (!tag) throw new UsageError(`no release note ${note2} with a stable tag under ${root}; pass --tag vX.Y.Z`);
-  const repository = opts.repository || originOf(root);
-  if (!repository) throw new UsageError(`${root}: no origin on github.com; pass --repository OWNER/NAME`);
+  const repository = opts.repository || env.GITHUB_REPOSITORY || void 0;
   const warnings = [];
   const warn = (m) => {
     warnings.push(m);
@@ -1330,25 +1603,27 @@ async function preview(opts, { env, out, err, deps }) {
       workspace: root,
       sourceTag: tag,
       sourceSha: "",
+      eventFile: opts.eventFile || "",
+      repositoryFile: opts.repositoryFile || "",
+      allowStdin: true,
+      stdin,
       callerRepository: repository,
-      repositoryId: "",
+      repositoryId: env.GITHUB_REPOSITORY_ID || "",
       project: opts.project || "",
       note: note2,
       thumb: opts.thumb ?? "docs/public/thumb.png",
       kind: opts.kind || "",
       notesUrl: opts.notesUrl || "",
-      catalog: opts.catalog || "",
-      githubToken: env.GITHUB_TOKEN || env.GH_TOKEN || "",
       writtenBy: `octomation/changelog-action@v${VERSION}`,
       bodyFile: join6(tmpdir4(), `changelog-action-preview-${process.pid}.md`)
     },
     { ...deps, log: out, warn }
   );
   rmSync3(result.bodyFile, { force: true });
-  out(`preview: ${result.path} would be announced for ${repository} ${tag}${warnings.length ? `, with ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : ""}`);
+  out(`preview: ${result.path} would be announced for ${result.record.repository} ${tag}${warnings.length ? `, with ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : ""}`);
   return 0;
 }
-async function cli(args, { env = process.env, out = console.log, err = console.error, cue, resolve: resolve3, sourceClient, fetch: fetch2 } = {}) {
+async function cli(args, { env = process.env, out = console.log, err = console.error, stdin, cue, resolve: resolve4 } = {}) {
   const { opts, error } = parse2(args);
   if (error) {
     err(`changelog-action: ${error}
@@ -1357,15 +1632,15 @@ ${USAGE}`);
   }
   if (opts.command === "preview") {
     try {
-      return await preview(opts, { env, out, err, deps: { ...cue ? { cue } : {}, ...sourceClient ? { sourceClient } : {}, ...fetch2 ? { fetch: fetch2 } : {} } });
+      return await preview(opts, { env, out, err, stdin, deps: { ...cue ? { cue } : {} } });
     } catch (e) {
       err(`changelog-action: ${e instanceof RefusedError ? "refused: " : ""}${e.message}`);
-      return e instanceof UsageError ? 2 : 1;
+      return e instanceof UsageError || e instanceof EventInputError ? 2 : 1;
     }
   }
   if (opts.command === "connect") {
     try {
-      const r = connect({ ...opts, version: VERSION, resolve: resolve3 });
+      const r = connect({ ...opts, version: VERSION, resolve: resolve4 });
       out(r.message);
       if (r.diff) out(r.diff);
       if (r.note) err(`changelog-action: note: ${r.note}`);

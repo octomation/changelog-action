@@ -72,7 +72,7 @@ description: Check the published records with the action that writes them.
 runs:
   using: composite
   steps:
-    - uses: octomation/changelog-action@<sha> # v0.5.0
+    - uses: octomation/changelog-action@<sha> # v0.6.0
       with:
         command: vet
         path: .

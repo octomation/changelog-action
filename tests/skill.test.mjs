@@ -151,7 +151,8 @@ test('connect writes the layout of the hubs into an empty project, and a second 
   assert.match(cd, /owner: \$\{\{ matrix\.owner \}\}\n {10}repositories: \$\{\{ matrix\.repo \}\}\n[\s\S]*token: \$\{\{ steps\.token\.outputs\.token \}\}\n {10}catalog-repository: \$\{\{ matrix\.owner \}\}\/\$\{\{ matrix\.repo \}\}\n/)
   assert.doesNotMatch(cd, /<[a-z-]+>/, 'no placeholder is left')
   const ci = files['.github/workflows/ci.hub.yml']
-  assert.match(ci, /# hub:check begin\n {6}# hub:check:changelog v1\n[\s\S]*NOTE: 'docs\/content\/changelog\/\{tag\}\.md'\n[\s\S]*command: check\n {10}tag: \$\{\{ steps\.changelog-note\.outputs\.tag \}\}\n {10}catalog-repository: octolab\/changelog\n {10}notes-url: https:\/\/tool\.example\.org\/changelog\/\{tag\}\/\n {6}# \/hub:check:changelog\n {6}# hub:check end\n$/)
+  assert.match(ci, /# hub:check begin\n {6}# hub:check:changelog v1\n[\s\S]*NOTE: 'docs\/content\/changelog\/\{tag\}\.md'\n[\s\S]*command: check\n {10}event-file: \$\{\{ github\.event_path \}\}\n {10}tag: \$\{\{ steps\.changelog-note\.outputs\.tag \}\}\n {10}notes-url: https:\/\/tool\.example\.org\/changelog\/\{tag\}\/\n {6}# \/hub:check:changelog\n {6}# hub:check end\n$/)
+  assert.doesNotMatch(ci, /catalog-repository:/)
   // offline: the tag, marked, everywhere the action is used
   for (const text of [hub, cd, ci]) {
     for (const l of text.split('\n').filter((l) => /uses: octomation\/changelog-action/.test(l))) assert.match(l, new RegExp(`@v${V.replaceAll('.', '\\.')} # pin: sha after release$`))
@@ -159,7 +160,7 @@ test('connect writes the layout of the hubs into an empty project, and a second 
   assert.match(r.out, /pinned by its tag, marked # pin: sha after release/)
   assert.match(r.out, /admission of this repository, by its id, in PUB_CHANGELOG of the octolab organization, \{"<repository id>": "owner\/repo"\}/)
   assert.match(r.out, /the name of the project in ownership\.yml of each changelog/)
-  assert.match(r.out, /preview --tag vX\.Y\.Z --catalog-repository octolab\/changelog --notes-url 'https:\/\/tool\.example\.org\/changelog\/\{tag\}\/'/)
+  assert.match(r.out, /preview --tag vX\.Y\.Z --repository-file - --notes-url 'https:\/\/tool\.example\.org\/changelog\/\{tag\}\/'/)
   const agents = files['AGENTS.md']
   assert.match(agents, /## Releasing\n\n<!-- hub:presentation v1 -->\n[\s\S]*<!-- \/hub:presentation -->\n\n<!-- hub:changelog v1 -->\n[\s\S]*in the changelog `octolab\/changelog` with[\s\S]*in `octolab\/changelog`, the changelog they link to[\s\S]*every row of its list[\s\S]*makes sure it holds `octolab\/changelog`[\s\S]*<!-- \/hub:changelog -->\n\n1\. Tag it\.\n$/)
 
@@ -179,7 +180,7 @@ test('the pin of the region is the pin of the job, the check and the block', () 
   const uses = Object.values(files).join('\n').split('\n').filter((l) => /uses: octomation\/changelog-action/.test(l))
   assert.equal(uses.length, 4, 'the link, the check of cd, the announcement and the check of CI')
   for (const l of uses) assert.match(l, new RegExp(`octomation/changelog-action@${remote.sha} # v${V.replaceAll('.', '\\.')}$`))
-  assert.ok(files['AGENTS.md'].includes(`npx --yes github:octomation/changelog-action#${remote.sha} preview --tag vX.Y.Z --catalog-repository octolab/changelog # v${V}\``))
+  assert.ok(files['AGENTS.md'].includes(`gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#${remote.sha} preview --tag vX.Y.Z --repository-file - # v${V}\``))
   // offline later, the commit stays
   assert.equal(connect(root, CATALOG).code, 0)
   assert.deepEqual(tree(root), files)
@@ -411,7 +412,8 @@ test('a region of pairs of steps becomes the matrix with every changelog of its 
   assert.match(r.out, /hub:changelog v1 differs from this skill's text/)
   assert.match(files['AGENTS.md'], /<!-- hub:changelog v1 -->\n/)
   assert.match(files['AGENTS.md'], /in the changelogs `octopot\/kamil\.samigullin\.info` and `octolab\/changelog` with/)
-  assert.match(files['.github/workflows/ci.hub.yml'], /catalog-repository: octolab\/changelog\n/)
+  assert.match(files['.github/workflows/ci.hub.yml'], /event-file: \$\{\{ github\.event_path \}\}\n/)
+  assert.doesNotMatch(files['.github/workflows/ci.hub.yml'], /catalog-repository:/)
   const again = connect(root, CATALOG)
   assert.equal(again.code, 0, again.err + again.out)
   assert.deepEqual(tree(root), files, 'a second run changes nothing')
@@ -502,7 +504,8 @@ test('the rows are the changelogs: a person adds, deletes and orders them, and c
   let r
   ;({ r, cd } = settled(['--catalog-repository', 'other/log']))
   assert.deepEqual(rows(cd), ['Maker/Site', 'octolab/changelog', 'other/log'])
-  assert.match(tree(root)['.github/workflows/ci.hub.yml'], /catalog-repository: other\/log\n/)
+  assert.match(tree(root)['.github/workflows/ci.hub.yml'], /event-file: \$\{\{ github\.event_path \}\}\n/)
+  assert.doesNotMatch(tree(root)['.github/workflows/ci.hub.yml'], /catalog-repository:/)
   assert.match(tree(root)['AGENTS.md'], /in `other\/log`, the changelog they link to/)
   assert.match(r.out, /PUB_CHANGELOG of the Maker and octolab and other organizations/)
   // a name that spells the action's is a row like any other, and one that
@@ -570,9 +573,9 @@ test('a matrix of the job changelog the skill cannot read is left to a person, a
     const told = listed ? 'the changelogs `octolab/changelog` and `other/log`' : 'the changelog `octolab/changelog`'
     assert.ok(files['AGENTS.md'].includes(`announces itself in ${told} with`), files['AGENTS.md'])
     assert.match(files['AGENTS.md'], /in `octolab\/changelog`, the changelog they link to/)
-    assert.doesNotMatch(files['AGENTS.md'], /preview[^\n]*--catalog-repository other\/log/)
-    assert.match(files['AGENTS.md'], /preview[^\n]*--catalog-repository octolab\/changelog/)
-    assert.match(n.out, /preview --tag vX\.Y\.Z --catalog-repository octolab\/changelog/)
+    assert.match(files['AGENTS.md'], /preview --tag vX\.Y\.Z --repository-file -/)
+    assert.doesNotMatch(files['AGENTS.md'], /preview[^\n]*--catalog-repository/)
+    assert.match(n.out, /preview --tag vX\.Y\.Z --repository-file -/)
     assert.doesNotMatch(n.out, /--catalog-repository other\/log/)
     writeFileSync(file, base)
     // the block back as the workflows with octolab/changelog tell it
@@ -740,7 +743,7 @@ test('the block and the command of preview carry the inputs of the connection', 
   const root = project()
   assert.equal(connect(root, [...CATALOG, '--notes-url', NOTES, '--project', 'tool-x', '--note', 'notes/{tag}.md']).code, 0)
   const agents = tree(root)['AGENTS.md']
-  assert.ok(agents.includes(`preview --tag vX.Y.Z --catalog-repository octolab/changelog --notes-url 'https://tool.example.org/changelog/{tag}/' --project tool-x --note 'notes/{tag}.md'\``))
+  assert.ok(agents.includes(`preview --tag vX.Y.Z --repository-file - --notes-url 'https://tool.example.org/changelog/{tag}/' --project tool-x --note 'notes/{tag}.md'\``))
 })
 
 test('a kept pin older than preview is not used for preview, one older than the gate of today is named, and --no-workflow keeps the pin of the region', () => {
@@ -777,9 +780,9 @@ jobs:
 ` })
   const r = connect(root, CATALOG)
   assert.equal(r.code, 0, r.err + r.out)
-  assert.match(r.out, /v0\.2\.2 has no command preview with --catalog-repository/)
+  assert.match(r.out, /v0\.2\.2 has no zero-network preview with --repository-file/)
   assert.match(r.out, /v0\.2\.2 reads only the earlier form of PUB_CHANGELOG, project name to id, and is refused by a gate of the form/)
-  assert.ok(tree(root)['AGENTS.md'].includes(`npx --yes github:octomation/changelog-action#v${V} preview --tag vX.Y.Z --catalog-repository octolab/changelog\``))
+  assert.ok(tree(root)['AGENTS.md'].includes(`gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#v${V} preview --tag vX.Y.Z --repository-file -\``))
   assert.doesNotMatch(tree(root)['AGENTS.md'], new RegExp(`#${SHA}`))
 
   // pinned by a commit that has preview, then --no-workflow

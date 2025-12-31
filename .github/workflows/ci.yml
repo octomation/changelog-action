@@ -12,8 +12,6 @@ on:
         description: The ref to check, e.g. refs/tags/v0.1.0.
         type: string
         required: true
-  schedule:
-    - cron: 0 7 1 * * # at 07:00 on day-of-month 1, UTC
   workflow_dispatch:
     inputs:
       reason:
@@ -92,9 +90,8 @@ jobs:
       # hub:check begin
       # hub:check:changelog v1
       # the newest release note and the picture make the announcement its
-      # release would get; check builds it and refuses what publish would,
-      # and says whether ownership.yml of the changelog holds the name for
-      # this repository, leaves it free, or holds it for another, a refusal
+      # release would get; check runs offline from the event payload and
+      # refuses what publish would
       - name: Find the newest release note
         id: changelog-note
         if: ${{ !cancelled() }}
@@ -114,8 +111,8 @@ jobs:
         uses: ./
         with:
           command: check
+          event-file: ${{ github.event_path }}
           tag: ${{ steps.changelog-note.outputs.tag }}
-          catalog-repository: octolab/changelog
           notes-url: https://changelog-action.octolab.org/changelog/{tag}/
       # /hub:check:changelog
       # hub:check:skills v1

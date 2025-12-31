@@ -11,7 +11,6 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { VERSION } from '../scripts/action.mjs'
-import { ensureCue } from '@octolab/hugs/cue'
 import { prepare } from '../scripts/prepare.mjs'
 
 const newest = () => {
@@ -29,18 +28,34 @@ test('package.json is the version of the newest release note', () => {
 test('the newest release note and the picture of this repository pass command check', async () => {
   const tag = newest()
   const bodyFile = join(tmpdir(), `changelog-action-release-test-${process.pid}.md`)
-  // the card as cd reads it from GitHub
-  const sourceClient = {
-    rest: async () => ({ id: 1480960522, full_name: 'octomation/changelog-action', description: '📣 Publishes the announcement of a release.', homepage: 'https://changelog-action.octolab.org/' }),
+  const repo = {
+    id: 1480960522,
+    full_name: 'octomation/changelog-action',
+    description: '📣 Publishes the announcement of a release.',
+    homepage: 'https://changelog-action.octolab.org/',
+    topics: ['kind--action', 'theme--dev-workflow'],
+    is_template: false,
+    archived: false,
+    fork: false,
   }
   try {
     const out = await prepare(
       {
-        workspace: fileURLToPath(new URL('..', import.meta.url)), sourceTag: tag, sourceSha: '', callerRepository: 'octomation/changelog-action', repositoryId: '',
-        project: '', note: 'docs/content/changelog/{tag}.md', thumb: 'docs/public/thumb.png', kind: '', notesUrl: 'https://changelog-action.octolab.org/changelog/{tag}/',
-        githubToken: '', writtenBy: `octomation/changelog-action@v${VERSION}`, bodyFile,
+        workspace: fileURLToPath(new URL('..', import.meta.url)),
+        sourceTag: tag,
+        sourceSha: '',
+        repo,
+        callerRepository: 'octomation/changelog-action',
+        repositoryId: '1480960522',
+        project: '',
+        note: 'docs/content/changelog/{tag}.md',
+        thumb: 'docs/public/thumb.png',
+        kind: '',
+        notesUrl: 'https://changelog-action.octolab.org/changelog/{tag}/',
+        writtenBy: `octomation/changelog-action@v${VERSION}`,
+        bodyFile,
       },
-      { sourceClient, cue: await ensureCue(), log: () => {}, warn: (m) => assert.fail(m) },
+      { log: () => {}, warn: (m) => assert.fail(m) },
     )
     assert.match(out.title, new RegExp(`^${tag.replaceAll('.', '\\.')} — `))
     assert.equal(readFileSync(bodyFile, 'utf8'), out.body)

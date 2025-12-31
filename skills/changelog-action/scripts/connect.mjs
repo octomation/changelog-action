@@ -9,11 +9,10 @@
 //
 // --catalog-repository names the changelog the other hubs link to: the
 // skill knows none of its own. Its name goes into the region
-// hub:link:changelog, the check of CI, the command of preview and the block
-// hub:changelog. The job changelog announces in every row of its matrix,
-// the list of changelogs the workflow holds: a person adds and deletes the
-// rows; connect keeps them and adds the row of --catalog-repository when it
-// is missing.
+// hub:link:changelog and the block hub:changelog. The job changelog announces
+// in every row of its matrix, the list of changelogs the workflow holds: a
+// person adds and deletes the rows; connect keeps them and adds the row of
+// --catalog-repository when it is missing.
 //
 // 1. .github/workflows/cd.hub.yml: the region hub:link:changelog, written by
 //    changelog-action connect, the action's own command (from the skeleton of
@@ -51,9 +50,9 @@ const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 // the mark of a pin by the tag, on the line of uses, until the SHA is known
 const PIN_MARK = '# pin: sha after release'
-// the first version of the action with the command preview and its
-// --catalog-repository
-export const PREVIEW_SINCE = '0.3.1'
+// the first version of the action with zero-network preview and
+// --repository-file
+export const PREVIEW_SINCE = '0.6.0'
 // the first version of the action that reads the gate of the form
 // {"<repository id>": "owner/repo"} and ownership.yml
 export const GATE_SINCE = '0.3.0'
@@ -172,19 +171,19 @@ const quote = (s) => (/^[A-Za-z0-9_./@%+=:,-]+$/.test(s) ? s : `'${s.replaceAll(
 
 // previewCommand is the command of preview with the inputs of the
 // connection, and the checkout when connect ran on another directory.
-export function previewCommand({ run, uses, v, path, catalog, project, notesUrl, note }) {
+export function previewCommand({ run, uses, v, path, project, notesUrl, note }) {
   const { ref, comment } = npxRef(uses, v)
   const head = run.npx ? `npx --yes github:${ACTION}#${ref}` : run.label
-  const args = ['preview', '--tag', 'vX.Y.Z', ...previewArgs({ catalog, project, notesUrl, note })]
+  const args = ['preview', '--tag', 'vX.Y.Z', ...previewArgs({ project, notesUrl, note })]
   if (resolve(path) !== process.cwd()) args.push('--root', quote(path))
-  return `${head} ${args.join(' ')}${run.npx ? comment : ''}`
+  return `gh api repos/<owner>/<name> | ${head} ${args.join(' ')}${run.npx ? comment : ''}`
 }
 
 // previewArgs are the flags of preview for the inputs of the connection:
-// the changelog whose ownership.yml says where the name stands, and the
+// --repository-file - for zero-network repository JSON on stdin, and the
 // inputs that differ from the defaults.
-export function previewArgs({ catalog, project, notesUrl, note }) {
-  const args = catalog ? ['--catalog-repository', catalog] : []
+export function previewArgs({ project, notesUrl, note }) {
+  const args = ['--repository-file', '-']
   if (notesUrl) args.push('--notes-url', quote(notesUrl))
   if (project) args.push('--project', project)
   if (note && note !== DEFAULT_NOTE) args.push('--note', quote(note))
@@ -285,7 +284,7 @@ export function connect({ path = '.', catalog, notesUrl, project, note, action, 
   const targets = announced?.kind === 'own'
     ? `The job \`${announced.job}\` is the project's own: the skill leaves it as it is and names the changelogs it announces in.`
     : `The job \`${CHANNEL}\` announces in every row of its list, \`strategy.matrix.include\`: add a row \`- { owner: <owner>, repo: <name> }\` to announce in one more changelog, delete its row to stop. Connect keeps the list and makes sure it holds \`${linkTo}\`, the changelog the other hubs link to: to stop announcing there, connect with another \`--catalog-repository\` first, then delete its row. Each row is a job of its own: a rerun of the failed jobs runs only the changelogs that failed again, and \`gh run rerun --job <job-id>\` one of them, its \`databaseId\` in \`gh run view <run-id> --json jobs\`.`
-  const extra = previewArgs({ ...inputs, catalog: linkTo }).map((a) => ` ${a}`).join('')
+  const extra = previewArgs({ ...inputs }).map((a) => ` ${a}`).join('')
   const fillBlock = (l) => l.replaceAll('<catalogs>', () => named).replaceAll('<catalog>', () => linkTo).replaceAll('<targets>', () => targets).replaceAll('<job>', () => announced?.job).replaceAll('<preview-args>', () => extra)
   const ours = OURS.filter((b) => announced || b.channel !== CHANNEL).map((b) => ({ ...b, lines: b.lines.map((l) => pinned(fillBlock(l), uses, v)) }))
   const r = insert(before, ours)
@@ -304,7 +303,7 @@ export function connect({ path = '.', catalog, notesUrl, project, note, action, 
   const kept = /# v([0-9]+\.[0-9]+\.[0-9]+)$/.exec(uses)?.[1]
   if (kept && kept !== run.version) lines.push(`the region hub:link:${CHANNEL} keeps the pin of ${ACTION} v${kept}, and the job, the check and the block take it: v${run.version} could not be resolved now; connect again with the network to pin v${run.version}`)
   if (kept && older(kept, GATE_SINCE) < 0) lines.push(`${ACTION} v${kept} reads only the earlier form of PUB_CHANGELOG, project name to id, and is refused by a gate of the form {"<repository id>": "owner/repo"}: connect again with the network to pin v${v} before the next release`)
-  if (kept && older(kept, PREVIEW_SINCE) < 0) lines.push(`${ACTION} v${kept} has no command preview with --catalog-repository: the block and the command below name preview by the tag v${v} until connect pins v${v}`)
+  if (kept && older(kept, PREVIEW_SINCE) < 0) lines.push(`${ACTION} v${kept} has no zero-network preview with --repository-file: the block and the command below name preview by the tag v${v} until connect pins v${v}`)
   if (!link) lines.push(`${HUB} has no region hub:link:${CHANNEL} yet: the block names preview by the tag v${v}; connect without --no-workflow to write the region and pin the commit of the tag`)
   else if (uses.endsWith(PIN_MARK)) lines.push(`${ACTION} v${run.version} is pinned by its tag, marked ${PIN_MARK}: connect again with the network once the tag exists to pin its commit`)
   if (p) {
@@ -321,10 +320,10 @@ export function connect({ path = '.', catalog, notesUrl, project, note, action, 
     'For people:',
     `- the secrets OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY, for the organization or the repository: the GitHub App installed on ${told.join(' and ')} with Contents: write and Variables: read;`,
     `- the admission of this repository, by its id, in PUB_CHANGELOG of the ${owners.join(' and ')} organization${owners.length > 1 ? 's' : ''}, {"<repository id>": "owner/repo"}, by an owner: one key per repository, whatever projects it announces, none when it is admitted already; the refusal of the first announcement prints the command;`,
-    `- the name of the project in ownership.yml of each changelog: the first announcement claims a free name; preview below says whether it is yours, free or held by another repository in ${linkTo}, and a held name needs another --project, or a maintainer of the changelog moves the line;`,
+    `- the name of the project in ownership.yml of each changelog: the first announcement claims a free name, a rerun rewrites a stale owner/repo label, and publish refuses a name held by another repository (set another --project, or a maintainer of the changelog moves the line);`,
     '- the repository description, website and README of hub:presentation, and the picture docs/public/thumb.png.',
     'Check now, and before every tag, with the note of the release written:',
-    `  ${previewCommand({ run, uses, v, path, catalog: linkTo, ...inputs })}`,
+    `  ${previewCommand({ run, uses, v, path, ...inputs })}`,
   )
   // without the workflows, what keeps the job from being told goes to a
   // person here; with them, the plan names it

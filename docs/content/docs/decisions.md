@@ -41,9 +41,13 @@ The gate states intent and stops mistakes. It is not an access boundary: anyone 
 
 A changelog repository may be private, while the log of a project's job is public. So the log carries only the announcement, which comes from the public project and its workflow, the decision with the path of this project's announcement and the commit id, and the errors of `cue vet`. The client of the changelog repository's API keeps response bodies out of its errors, and the gate's messages are fixed strings.
 
+## Zero-network check before the release
+
+`command: check` and `changelog-action preview` make zero network calls: they read repository metadata from an explicit local JSON input (`event-file` or `repository-file`), read the release note and picture from the working copy, and validate `#ChangelogVersion` in pure JavaScript without downloading `cue`. Keeping `check` pure and offline avoids shared-runner GitHub API rate limits and ensures PR checks never depend on a changelog repository's availability; `PUB_CHANGELOG` admission and `ownership.yml` stay enforced fail-closed in `publish` and `vet`.
+
 ## The same bytes on every run
 
-The announcement's bytes are canonical: two runs of one release write the same bytes. A rerun finds its announcement on any day and changes nothing. An announcement that someone has edited by hand stays as it is, with a warning.
+The announcement's bytes are canonical: two runs of one release write the same bytes. A rerun finds its announcement on any day and changes nothing (except claiming a missing line or relabeling a stale `owner/repo` in `ownership.yml` in a commit of its own). An announcement that someone has edited by hand stays as it is, with a warning.
 
 ## Frozen records
 

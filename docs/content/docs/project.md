@@ -55,7 +55,7 @@ The card is read at every release, so the announcement keeps the card as it was 
 
 The `kind` input, when given, wins over the repository: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template` or `site`.
 
-A kind declared with an error goes as none, and the run warns: two topics `kind--…`, an empty or malformed value (`kind--Cli`), `kind--template` without the Template flag, or another kind topic on a template repository. The name is not guessed over it. The flag and the topics are read from GitHub as they are when the release is announced, like the card, not at the tag. `check` and `preview` read the repository the same way.
+A kind declared with an error goes as none, and the run warns: two topics `kind--…`, an empty or malformed value (`kind--Cli`), `kind--template` without the Template flag, or another kind topic on a template repository. The name is not guessed over it. The flag and the topics are read from GitHub as they are when the release is announced, like the card, not at the tag. `check` and `preview` read them from the local `event-file` or `repository-file` JSON input with zero network calls.
 
 ## A signed release
 
@@ -64,7 +64,7 @@ A kind declared with an error goes as none, and the run warns: two topics `kind-
 
 ## Admission
 
-The changelog repository must admit the project's repository by its id in `PUB_CHANGELOG`: see [The changelog repository](/changelog-repository/#the-gate). The project's name there is the `project` input, or the repository's name; the gate does not hold it. [`ownership.yml`](/changelog-repository/#ownershipyml) of the changelog repository does: the first publication claims a free name, and a name whose line is another repository's is refused, so set `project`. `command: check` with `catalog-repository` tells which it is before the release.
+The changelog repository must admit the project's repository by its id in `PUB_CHANGELOG`: see [The changelog repository](/changelog-repository/#the-gate). The project's name there is the `project` input, or the repository's name; the gate does not hold it. [`ownership.yml`](/changelog-repository/#ownershipyml) of the changelog repository does: the first publication claims a free name, a rerun rewrites a stale `owner/repo` label for the same repository ID, and `publish` refuses a name whose line is another repository's before any write, so set `project`.
 
 ## The changelog job
 

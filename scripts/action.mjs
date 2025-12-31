@@ -16,6 +16,7 @@ import { collector, TITLE } from './attention.mjs'
 import { check as checkCatalog } from './check.mjs'
 import { ensureCue } from '@octolab/hugs/cue'
 import { RefusedError, UsageError } from './errors.mjs'
+import { EventInputError } from './event.mjs'
 import { link } from './link.mjs'
 import { prepare } from './prepare.mjs'
 import { publish } from './publish.mjs'
@@ -30,6 +31,15 @@ export const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D'
 
 const OUTPUTS = ['decision', 'changed', 'commit', 'path', 'project', 'title', 'body-file', 'link']
 export const COMMANDS = ['publish', 'check', 'link', 'vet']
+
+// the inputs a command does not take: given, they are a usage error.
+// github-token is omitted from check because action.yml defaults it to
+// github.token; check ignores it and makes zero network calls.
+const FOREIGN = {
+  check: ['catalog-repository', 'token', 'dry-run', 'links', 'link-file'],
+  publish: ['event-file', 'repository-file', 'link-file'],
+  link: ['event-file', 'repository-file', 'dry-run', 'links', 'token'],
+}
 
 // tagOf is the release tag: the input tag, the one cd.hub.yml passes, or
 // source-tag, which defaults to the ref the workflow runs on.
@@ -60,7 +70,8 @@ const boolean = (name, env) => {
   return v === 'true'
 }
 
-// check runs command: check, the note and the picture before the release.
+// check runs command: check, the note and the picture before the release,
+// with zero network calls from explicit local JSON inputs.
 async function check(env, deps, writtenBy, notes) {
   const tag = tagOf(env)
   if (!tag) throw new UsageError('the action needs the input: tag')
@@ -69,6 +80,8 @@ async function check(env, deps, writtenBy, notes) {
       workspace: env.GITHUB_WORKSPACE || '.',
       sourceTag: tag,
       sourceSha: env.GITHUB_REF === `refs/tags/${tag}` ? env.GITHUB_SHA : '',
+      eventFile: input('event-file', env),
+      repositoryFile: input('repository-file', env),
       callerRepository: env.GITHUB_REPOSITORY,
       repositoryId: env.GITHUB_REPOSITORY_ID,
       project: input('project', env),
@@ -76,8 +89,6 @@ async function check(env, deps, writtenBy, notes) {
       thumb: input('thumb', env),
       kind: input('kind', env),
       notesUrl: input('notes-url', env),
-      githubToken: input('github-token', env),
-      catalog: input('catalog-repository', env),
       writtenBy,
       bodyFile: join(env.RUNNER_TEMP || tmpdir(), `changelog-action-${tag}.md`),
     },
@@ -133,7 +144,6 @@ export async function main(env = process.env, deps = {}) {
   deps = { ...deps, warn: notes.warn }
   try {
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be ${COMMANDS.join(' or ')}, not ${command}`)
-    if (command === 'check') return await check(env, deps, writtenBy, notes)
     if (command === 'vet') {
       const root = resolve(env.GITHUB_WORKSPACE || '.', input('path', env) || '.')
       const result = checkCatalog(root, { cue: deps.cue || (await ensureCue({ env })) })
@@ -142,6 +152,9 @@ export async function main(env = process.env, deps = {}) {
       console.log(`changelog: ${result.records} records, ${result.projects} projects`)
       return 0
     }
+    const foreign = (FOREIGN[command] || []).filter((n) => input(n, env) && !(n === 'dry-run' && input(n, env) === 'false'))
+    if (foreign.length) throw new UsageError(`${command} does not take the input(s): ${foreign.join(', ')}`)
+    if (command === 'check') return await check(env, deps, writtenBy, notes)
     if (command === 'link') return await linkStep(env, deps, notes)
     const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
     if (!tagOf(env)) missing.push('tag')
@@ -178,7 +191,7 @@ export async function main(env = process.env, deps = {}) {
     summarize(env, notes)
     // check refuses a release that the announcement would refuse
     if (command === 'vet' || (command === 'check' && err instanceof RefusedError)) writeOutputs({ decision: 'refuse', changed: false }, env)
-    return err instanceof UsageError ? 2 : 1
+    return err instanceof UsageError || err instanceof EventInputError ? 2 : 1
   }
 }
 

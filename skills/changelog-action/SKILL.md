@@ -15,13 +15,13 @@ license: MIT
 compatibility: >-
   Requires Node.js 22 or later and git. connect runs the action with npx and
   reads the commit of its tag from GitHub, unless a checkout of
-  changelog-action is given; preview always reads the repository, and with
-  --catalog-repository the changelog, from GitHub.
+  changelog-action is given; preview and command: check run locally with zero
+  network calls from explicit JSON inputs (--event-file or --repository-file).
 metadata:
   author: octomation
-  version: "0.5.0"
+  version: "0.6.0"
   tool: changelog-action
-  tool-version-range: ">=0.5.0 <0.6.0"
+  tool-version-range: ">=0.6.0 <0.7.0"
   summary: "Announces a project's releases in a changelog of Hugs: AGENTS.md blocks, the hub workflows and a preview of the announcement."
   platforms: macos linux
 ---
@@ -45,8 +45,7 @@ node <this skill>/scripts/connect.mjs --catalog-repository <owner/name> --dry-ru
 node <this skill>/scripts/connect.mjs --catalog-repository <owner/name> [--notes-url <https URL>]
 ```
 
-`--catalog-repository` is required: the changelog the other hubs link to,
-which the check of CI and `preview` name too. The skill knows none of its
+`--catalog-repository` is required: the changelog the other hubs link to. The skill knows none of its
 own: ask the user which one. The job `changelog` announces in every row of
 its list, `strategy.matrix.include` in the release workflow, one
 `- { owner: <owner>, repo: <name> }` per changelog: to announce in one more,
@@ -71,8 +70,8 @@ tag exists or without the network. It pins the action by the commit of its
 tag, `@<sha> # vX.Y.Z`, and the job, the check and the `npx` command of the
 block take the same pin. Without the network it keeps a commit already
 pinned, else writes the tag marked `# pin: sha after release`; run connect
-again with the network to pin the commit. A kept pin older than v0.3.1 has
-no `preview` with `--catalog-repository`: the block and the printed command
+again with the network to pin the commit. A kept pin older than v0.6.0 has
+no zero-network `preview` with `--repository-file`: the block and the printed command
 then name it by the tag of this skill's version, and the script says so. A
 kept pin older than v0.3.0 reads only the earlier form of `PUB_CHANGELOG`,
 project name to id, and the gate of today refuses it: the script says so;
@@ -224,8 +223,8 @@ case. It changes:
   none is named and never overwritten): the job `hub-check`, or the job of
   another id that holds `# hub:check begin … end`, and the region
   `# hub:check:changelog v1` ([templates/check.changelog.yml](templates/check.changelog.yml)),
-  which runs `command: check` on the newest release note, with the changelog
-  as `catalog-repository` to check the name against its `ownership.yml`; no CI:
+  which runs zero-network `command: check` on the newest release note using
+  `event-file: ${{ github.event_path }}` (no `catalog-repository`); no CI:
   [templates/ci.hub.yml](templates/ci.hub.yml). When that workflow has a
   paths filter, the script names it: the check runs only when it matches.
 - `AGENTS.md`: the blocks `hub:presentation` (the same text in every hub
@@ -257,24 +256,20 @@ read, print or write the value of a secret or of `PUB_CHANGELOG`.
 connection; run it with the tag of the next release once its note is written:
 
 ```sh
-npx --yes github:octomation/changelog-action#v0.5.0 preview --tag vX.Y.Z --catalog-repository <owner/name> [--notes-url <https URL>] [--project <name>] [--note <path>]
+gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#v0.6.0 preview --tag vX.Y.Z --repository-file - [--notes-url <https URL>] [--project <name>] [--note <path>]
 ```
 
 Without `--tag` it takes the newest stable note. It runs `command: check` of
-the action on the working copy: the note and the picture of the workspace,
-the card from the repository on GitHub (with `GITHUB_TOKEN` or `GH_TOKEN` when
-set), and the announcement they make, checked against the contract and the
-rules of a changelog. It prints the announcement and the warnings. It does
-not check what only the publication can: the signed tag, the published
-release and the admission by `PUB_CHANGELOG`; and it refuses a missing or
-failing picture that the publication would leave out. With
-`--catalog-repository` it reads the changelog's `ownership.yml` and says where
-the name stands: `<name>: yours`, `<name>: free, claimed by the first
-publication; a maintainer can reserve it now`, or the refusal `<name>: held by
-<owner/repo> (repository <id>)`. `ownership.yml is missing` and `not checked:
-ownership.yml of <changelog> is not readable` are warnings, no pass: say so to
-the user. Without the network say so to the user: `hub-check` runs the same
-on the next pull request.
+the action on the working copy with zero network calls: repository metadata
+from `--repository-file` (or `--event-file` for a GitHub Actions event
+payload; pass `-` for stdin), the note and the picture of the workspace, and
+the announcement they make, checked against `#ChangelogVersion` and the rules
+of a changelog in pure JS without downloading `cue`. It prints the
+announcement and the warnings. It does not read a changelog repository or
+accept `--catalog-repository`; what only the publication can check stays in
+`publish`: the signed tag, the published release, admission by `PUB_CHANGELOG`
+and `ownership.yml`. Unlike `publish`, it refuses a missing or failing picture
+that the publication would leave out.
 
 A refusal is something to fix before the tag:
 
@@ -285,7 +280,7 @@ A refusal is something to fix before the tag:
 | `docs/public/thumb.png` | a PNG of 2400×1260 or 1200×630, at most 2 MiB |
 | the description does not start with an emoji | the repository description: `<emoji> <what it is>.` |
 | the website is not a plain https URL | the repository's website, or none |
-| `<name>: held by <owner/repo> (repository <id>)` | another `--project`, the same in the link, the job and the check; or a maintainer of the changelog moves the line of `ownership.yml` |
+| `<repo> does not match repository ...` or `has id ..., but the workflow runs in repository ...` | pass the JSON payload for the matching repository |
 
 ## 3. If the announcement is refused
 
@@ -301,11 +296,10 @@ rerun the failed job: `gh run rerun <run-id> --failed`.
   changelog rewrites the variable (the troubleshooting page of the action
   has the command), and the command that admits a repository refuses to add
   to a gate of that form.
-- `<project> is held by <owner/repo> (repository <id>) in ownership.yml`, as
-  `preview` and the check said before the tag: the name belongs to another
-  repository in the changelog; set `project` to another name, in the link,
-  the job and the check, or ask a maintainer of the changelog to move the
-  line.
+- `<project> is held by <owner/repo> (repository <id>) in ownership.yml`:
+  the name belongs to another repository in the changelog; set `project` to
+  another name, in the link, the job and the check, or ask a maintainer of
+  the changelog to move the line.
 - `ownership.yml is missing`, or a line of it out of its grammar: the
   changelog is not ready for this version of the action. Tell the user; the
   owner of the changelog fixes it.
@@ -325,9 +319,10 @@ every release (`gh run view <run-id>` lists the annotations) and pass it on.
 
 An announcement is written once: a rerun of the same release leaves its
 bytes as they are (`decision: unchanged`), and a prerelease is skipped
-(`decision: skip`). One rerun writes a commit: when the changelog holds the
-announcement but its `ownership.yml` has no line for the name, the rerun
-claims the name in a commit of its own (`decision: unchanged`,
+(`decision: skip`). A rerun writes a commit only when the changelog holds the
+announcement but its `ownership.yml` has no line for the name (claiming it in
+a commit of its own) or names an earlier `owner/repo` for this repository's id
+(rewriting the label in a commit of its own, `decision: unchanged`,
 `changed: true`).
 Running the `Hubs` workflow by hand sends the link to the other hubs again; it
 does not announce.
@@ -425,8 +420,9 @@ In detail:
   one segment of the path of `note`.
 - The other hub skills do not know the block `hub:changelog`: it goes after
   their blocks, so the order is the same whichever skill runs first.
-- `preview` reads the card from GitHub: without the network it does not
-  run, and `hub-check` checks on the next pull request.
+- `preview` and `command: check` make zero network calls and validate the
+  announcement in pure JS from explicit local JSON inputs (`--event-file` or
+  `--repository-file`).
 
 ## Rules
 

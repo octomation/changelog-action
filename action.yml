@@ -20,11 +20,10 @@ branding:
 inputs:
   command:
     description: >-
-      publish announces a published release; check builds the record a
-      release would get from the note and the picture of the workspace and
-      checks it, before the release exists, with no token of a changelog
-      repository, and with catalog-repository says where the project's name
-      stands in its ownership.yml;
+      publish announces a published release; check is a pure, zero-network
+      preview of the record a release would get from explicit local JSON inputs
+      (event-file or repository-file), the note and the picture of the workspace,
+      before the release exists;
       link prints the link of the changelog channel for the other channels of
       the release (#ChangelogRef): the changelog repository, the project's
       name there, the tag, the note on the project's site and its slogan,
@@ -35,19 +34,30 @@ inputs:
     description: vet. Path to the changelog checkout, relative to the workspace or absolute.
     required: false
     default: .
+  event-file:
+    description: >-
+      check only: path to a GitHub Actions event payload JSON file, e.g.
+      ${{ github.event_path }}, whose top-level .repository object supplies
+      the repository metadata. Mutually exclusive with repository-file; one
+      of the two is required for check.
+    required: false
+  repository-file:
+    description: >-
+      check only: path to a bare GitHub repository JSON object file, e.g.
+      the output of gh api repos/<owner>/<repo>. Mutually exclusive with
+      event-file; one of the two is required for check.
+    required: false
   token:
     description: >-
-      Token with contents write access to the changelog repository; it also
-      reads its hugs.json and the organization variable PUB_CHANGELOG, the
-      gate that admits repositories to publish into it by their id. Needed
-      by publish.
+      publish only: token with contents write access to the changelog
+      repository; it also reads its hugs.json and the organization variable
+      PUB_CHANGELOG, the gate that admits repositories to publish into it by
+      their id. Not accepted by check.
     required: false
   catalog-repository:
     description: >-
-      The changelog repository to publish into, owner/name: a showcase whose
-      hugs.json has type changelog. Needed by publish and link; with check it
-      reads the ownership.yml of the changelog repository and says whether
-      the project's name is the repository's, free or held by another.
+      publish and link: the changelog repository to publish into, owner/name:
+      a showcase whose hugs.json has type changelog. Not accepted by check.
     required: false
   project:
     description: >-
@@ -101,7 +111,10 @@ inputs:
       .hub-links/changelog.json in cd.hub.yml. No link, no file.
     required: false
   github-token:
-    description: Token that reads the project's repository and release; the workflow's own token by default.
+    description: >-
+      publish and link: token that reads the project's repository and release;
+      the workflow's own token by default. Ignored by check, which needs no
+      token and makes zero network calls.
     required: false
     default: ${{ github.token }}
   dry-run:

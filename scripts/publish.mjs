@@ -411,12 +411,17 @@ export async function publish(opts, deps = {}) {
       }
       if (!current.equals(bytes)) warn(`${held} differs from this run's announcement; it stays as it is`)
       notice(`${catalog} already announces ${project} ${tag}`)
-      // a rerun of an announced release whose name has no line claims it,
-      // in a commit of its own, so that the showcase passes its check again;
-      // every announcement of the name is this repository's (otherHolder)
-      if (line) return done('unchanged', { path: held, commit: head })
-      if (!claimed) notice(`${catalog}: ${project} has no line in ${OWNERSHIP}; this run claims it for ${record.repository} in a commit of its own`)
-      claimed = true
+      // a rerun of an announced release whose name has no line claims it, or
+      // whose line names a former owner/repo rewrites its label, in a commit
+      // of its own; every announcement of the name is this repository's (otherHolder)
+      if (!ownership) return done('unchanged', { path: held, commit: head })
+      if (!line) {
+        if (!claimed) notice(`${catalog}: ${project} has no line in ${OWNERSHIP}; this run claims it for ${record.repository} in a commit of its own`)
+        claimed = true
+      } else {
+        if (!relabeled) notice(`${OWNERSHIP} of ${catalog} names ${line.label} for ${project}; this run rewrites the line to ${record.repository} in a commit of its own`)
+        relabeled = true
+      }
       if (opts.dryRun) return done('unchanged', { path: held })
     } else {
       if (!line && !claimed) notice(`${catalog}: ${project} has no line in ${OWNERSHIP}; this publication claims it for ${record.repository}`)
@@ -425,13 +430,15 @@ export async function publish(opts, deps = {}) {
       if (line && ownership) relabeled = true
       if (opts.dryRun) return done('publish', { path })
     }
-    const claimOnly = same.length === 1
+    const ownershipOnly = same.length === 1
 
-    const additions = claimOnly ? [] : [{ path, contents: bytes.toString('base64') }]
-    if (thumb && !claimOnly) additions.push({ path: picture, contents: thumb.toString('base64') })
+    const additions = ownershipOnly ? [] : [{ path, contents: bytes.toString('base64') }]
+    if (thumb && !ownershipOnly) additions.push({ path: picture, contents: thumb.toString('base64') })
     if (ownership) additions.push({ path: OWNERSHIP, contents: Buffer.from(ownership.text).toString('base64') })
-    const message = claimOnly
-      ? { headline: `chore(changelog): claim ${project} in ${OWNERSHIP}`, body: [`${ownership.body} ${ROOT}/${project}/ holds its announcements, and the name had no line.`, '', `Written-by: ${opts.writtenBy}`].join('\n') }
+    const message = ownershipOnly
+      ? !line
+        ? { headline: `chore(changelog): claim ${project} in ${OWNERSHIP}`, body: [`${ownership.body} ${ROOT}/${project}/ holds its announcements, and the name had no line.`, '', `Written-by: ${opts.writtenBy}`].join('\n') }
+        : { headline: `chore(changelog): relabel ${project} in ${OWNERSHIP}`, body: [`${ownership.body} ${ROOT}/${project}/ already announces ${tag}.`, '', `Written-by: ${opts.writtenBy}`].join('\n') }
       : {
           headline: `chore(changelog): announce ${project} ${tag}`,
           body: [record.slogan, '', ...(ownership ? [ownership.body, ''] : []), `Source: ${record.repository}@${record.sha}`, `Written-by: ${opts.writtenBy}`].join('\n'),
@@ -460,8 +467,8 @@ export async function publish(opts, deps = {}) {
       await wait(backoff(attempt))
       continue
     }
-    if (claimOnly) {
-      log(`claimed ${project} in ${OWNERSHIP} in ${created.oid}`)
+    if (ownershipOnly) {
+      log(`${!line ? 'claimed' : 'relabeled'} ${project} in ${OWNERSHIP} in ${created.oid}`)
       return done('unchanged', { changed: true, path: `${ROOT}/${project}/${same[0]}`, commit: created.oid })
     }
     log(`published ${path} in ${created.oid}`)

@@ -20,9 +20,10 @@ jobs:
       # release exists; the note gives the title and the body of the release
       - name: Check the release note
         id: note
-        uses: octomation/changelog-action@v0.5.0
+        uses: octomation/changelog-action@v0.6.0
         with:
           command: check
+          event-file: ${{ github.event_path }}
           source-tag: ${{ github.ref_name }}
 <inputs>
       # /hub:release:changelog

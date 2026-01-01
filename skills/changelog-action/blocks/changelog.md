@@ -1,7 +1,7 @@
 <!-- hub:changelog v1 -->
 ### Changelog
 
-Each stable release announces itself in <catalogs> with `octomation/changelog-action`: the job `<job>` of the release workflow writes one announcement of the tag in each after the release is published, and the step `Link changelog` of `.github/workflows/cd.hub.yml` gives the other hubs the facts of the announcement in `<catalog>`, the changelog they link to (`.hub-links/changelog.json`). The showcase builds its feed and its pages from the announcements.
+Each stable release announces itself in <catalogs> with `octomation/changelog-action`: <publisher>, and the step `Link changelog` of `.github/workflows/cd.hub.yml` gives the other hubs the facts of the announcement in `<catalog>`, the changelog they link to (`.hub-links/changelog.json`). The showcase builds its feed and its pages from the announcements.
 
 - <targets>
 - Write the note of every release at `docs/content/changelog/vX.Y.Z.md`, or where the input `note` points: its first heading is `# vX.Y.Z — Slogan.`, the slogan at most 48 characters and the same as the title of the GitHub release. Front matter is optional: a `title` equal to the heading and a one-line `description` of at most 400 characters.

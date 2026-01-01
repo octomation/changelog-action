@@ -608,28 +608,43 @@ export const uniqueRepositories = (list) => list.filter((c, i) => list.findIndex
 
 const OPEN_JOB = new RegExp(`^( *)# hub:announce:${CHANNEL} v([0-9]+)$`)
 const CLOSE_JOB = new RegExp(`^( *)# /hub:announce:${CHANNEL}$`)
+const OPEN_PUBLISH = new RegExp(`^( *)# hub:publish:${CHANNEL} v([0-9]+)$`)
+const CLOSE_PUBLISH = new RegExp(`^( *)# /hub:publish:${CHANNEL}$`)
 
-// announceRegion finds the region of the job changelog: { start, end,
-// version } (line indexes, end inclusive), null, or an Error. A marker in
-// the body of a block scalar, a run script, is text of the script.
-export function announceRegion(lines, file) {
+function jobRegion(lines, file, kind, openRe, closeRe) {
   const text = scalarLines(lines)
-  const opens = lines.flatMap((l, i) => (!text.has(i) && OPEN_JOB.test(l) ? [i] : []))
-  const closes = lines.flatMap((l, i) => (!text.has(i) && CLOSE_JOB.test(l) ? [i] : []))
+  const opens = lines.flatMap((l, i) => (!text.has(i) && openRe.test(l) ? [i] : []))
+  const closes = lines.flatMap((l, i) => (!text.has(i) && closeRe.test(l) ? [i] : []))
   if (!opens.length && !closes.length) return null
-  if (opens.length !== 1 || closes.length !== 1 || closes[0] < opens[0]) return new Error(`${file}:${[...opens, ...closes].sort((a, b) => a - b)[0] + 1}: the markers # hub:announce:${CHANNEL} vN and # /hub:announce:${CHANNEL} are not one pair`)
-  return { start: opens[0], end: closes[0], version: Number(OPEN_JOB.exec(lines[opens[0]])[2]) }
+  if (opens.length !== 1 || closes.length !== 1 || closes[0] < opens[0]) return new Error(`${file}:${[...opens, ...closes].sort((a, b) => a - b)[0] + 1}: the markers # hub:${kind}:${CHANNEL} vN and # /hub:${kind}:${CHANNEL} are not one pair`)
+  return { kind, start: opens[0], end: closes[0], version: Number(openRe.exec(lines[opens[0]])[2]) }
 }
 
+// announceRegion finds the region of the job changelog in a release workflow:
+// { kind, start, end, version } (line indexes, end inclusive), null, or an
+// Error. A marker in the body of a block scalar, a run script, is text of the
+// script.
+export const announceRegion = (lines, file) => jobRegion(lines, file, 'announce', OPEN_JOB, CLOSE_JOB)
+
+// publishRegion finds the region of the job changelog in cd.hub.yml:
+// { kind, start, end, version } (line indexes, end inclusive), null, or an
+// Error.
+export const publishRegion = (lines, file) => jobRegion(lines, file, 'publish', OPEN_PUBLISH, CLOSE_PUBLISH)
+
 // announceState tells, by the second rule, how the release of file is
-// announced: { kind: 'region' | 'own' | null, job, catalogs, line } when it
-// is certain (null: nothing announces, the job may be added), or { manual }.
-// It throws the Error of a region whose markers are not one pair.
+// announced: { kind: 'region' | 'own' | null, location: 'hub' | 'release' |
+// null, file, job, catalogs, line } when it is certain (null: nothing
+// announces, the job may be added), or { manual }. Recognizes one managed v1
+// publisher in either cd.hub.yml (# hub:publish:changelog v1) or the release
+// workflow (# hub:announce:changelog v1), and rejects duplicates or unmanaged
+// foreign publishers. It throws the Error of a region whose markers are not
+// one pair.
 function announceState(all, file, self) {
   const manual = []
   const publish = []
   const rows = []
-  let held = null
+  let hubHeld = null
+  let cdHeld = null
   for (const w of all) {
     try {
       certain(w)
@@ -639,22 +654,45 @@ function announceState(all, file, self) {
       continue
     }
     const lines = split(w.text).lines
-    const r = w.file === file ? announceRegion(lines, file) : null
-    if (r instanceof Error) throw r
+    const ann = announceRegion(lines, w.file)
+    if (ann instanceof Error) throw ann
+    const pub = publishRegion(lines, w.file)
+    if (pub instanceof Error) throw pub
+    if (w.file === HUB && ann) manual.push(`${HUB}:${ann.start + 1}: # hub:announce:${CHANNEL} belongs in the release workflow, not ${HUB}; use # hub:publish:${CHANNEL} v1 in ${HUB}`)
+    if (w.file !== HUB && pub) manual.push(`${w.file}:${pub.start + 1}: # hub:publish:${CHANNEL} belongs in ${HUB}, not ${w.file}; use # hub:announce:${CHANNEL} v1 in the release workflow`)
+    if (w.file !== HUB && w.file !== file && ann) manual.push(`${w.file}:${ann.start + 1}: # hub:announce:${CHANNEL} is in a workflow other than ${file ?? 'the release workflow'}`)
+    let r = null
+    if (w.file === HUB && pub) {
+      hubHeld = { ...pub, file: HUB }
+      r = hubHeld
+    } else if (w.file === file && ann) {
+      cdHeld = { ...ann, file }
+      r = cdHeld
+    }
     if (r) {
-      held = r
       // a job of the region with a matrix holds its changelogs in the rows,
       // whatever its steps say: read for certain, or left to a person
       const j = certain(w).layout.jobs.find((j) => r.start < j.start && j.start < r.end && j.name.toLowerCase() === CHANNEL)
+      r.job = j ?? null
       r.matrix = Boolean(j && Object.hasOwn(j.value, 'strategy'))
-      if (r.matrix) {
+      if (r.kind === 'publish' && !j) {
+        manual.push(`${w.file}:${r.start + 1}: the region hub:publish:${CHANNEL} has no job ${CHANNEL}`)
+      } else if (r.kind === 'publish' && !r.matrix) {
+        manual.push(`${w.file}:${j.start + 1}: the job ${j.name} of the region hub:publish:${CHANNEL} has no matrix`)
+      } else if (r.matrix) {
         const m = matrixRows(j.value, lines)
-        if (m.why) manual.push(`${w.file}:${j.start + 1}: the job ${j.name} of the region hub:announce:${CHANNEL} has a matrix the skill cannot read: ${m.why}`)
-        else rows.push(...m.catalogs)
+        if (m.why) manual.push(`${w.file}:${j.start + 1}: the job ${j.name} of the region hub:${r.kind}:${CHANNEL} has a matrix the skill cannot read: ${m.why}`)
+        else {
+          r.rows = m.catalogs
+          rows.push(...m.catalogs)
+        }
       }
     }
     const { steps, other } = actionSteps(lines, { self })
-    for (const o of other) manual.push(`${w.file}:${o.line + 1}: ${o.why}`)
+    for (const o of other) {
+      if (r && r.start <= o.line && o.line <= r.end && content(lines[o.line]).trim() === '') continue
+      manual.push(`${w.file}:${o.line + 1}: ${o.why}`)
+    }
     for (const s of steps) {
       if (s.command === 'check' || (s.command === 'link' && w.file === HUB)) continue
       if (s.command === 'link') manual.push(`${w.file}:${s.line + 1}: a step of the action links outside ${HUB}`)
@@ -662,22 +700,155 @@ function announceState(all, file, self) {
         const mine = Boolean(r) && r.start <= s.start && s.end <= r.end
         // the rows of a job with a matrix are its changelogs: a step there
         // that names another is not guessed at
-        if (mine && s.job.toLowerCase() !== CHANNEL) manual.push(`${w.file}:${s.line + 1}: the job ${s.job} of the region hub:announce:${CHANNEL} announces with the action, and only the job ${CHANNEL} does there`)
-        else if (mine && r.matrix && !s.matrix) manual.push(`${w.file}:${s.line + 1}: a step of the region hub:announce:${CHANNEL} v${r.version} announces in ${s.catalogs.join(', ') || 'a changelog it does not name'} instead of the row of its matrix`)
+        if (mine && s.job.toLowerCase() !== CHANNEL) manual.push(`${w.file}:${s.line + 1}: the job ${s.job} of the region hub:${r.kind}:${CHANNEL} announces with the action, and only the job ${CHANNEL} does there`)
+        else if (mine && r.matrix && !s.matrix) manual.push(`${w.file}:${s.line + 1}: a step of the region hub:${r.kind}:${CHANNEL} v${r.version} announces in ${s.catalogs.join(', ') || 'a changelog it does not name'} instead of the row of its matrix`)
         publish.push({ ...s, file: w.file, mine })
       }
     }
   }
+  if (hubHeld && cdHeld) {
+    manual.push(`${HUB}:${hubHeld.start + 1}: both ${HUB} (hub:publish:${CHANNEL}) and ${file} (hub:announce:${CHANNEL}) hold a ${CHANNEL} publisher; keep one`)
+  }
+  const held = hubHeld && !cdHeld ? hubHeld : cdHeld && !hubHeld ? cdHeld : null
+  const regionSteps = publish.filter((s) => s.mine)
+  if (hubHeld && !cdHeld) {
+    if (regionSteps.length === 0 && !manual.length) manual.push(`${HUB}:${hubHeld.start + 1}: the region hub:publish:${CHANNEL} has no publish step of ${ACTION}`)
+    else if (regionSteps.length > 1) manual.push(`${HUB}:${regionSteps[1].line + 1}: the region hub:publish:${CHANNEL} has ${regionSteps.length} publish steps of ${ACTION}; keep one`)
+  }
   const own = publish.filter((s) => !s.mine)
-  const away = own.find((s) => s.file !== file)
-  if (away) manual.push(`${away.file}:${away.line + 1}: a step of the action publishes in a workflow other than ${file}`)
-  else if (own.length && held) manual.push(`${file}:${own[0].line + 1}: the job ${own[0].job} announces with the action, and so does the job ${CHANNEL} of the region`)
+  const foreignHub = own.find((s) => s.file === HUB)
+  if (foreignHub) manual.push(`${HUB}:${foreignHub.line + 1}: a step of the action publishes in ${HUB} outside # hub:publish:${CHANNEL} v1`)
+  const away = own.find((s) => s.file !== file && s.file !== HUB)
+  if (away) manual.push(`${away.file}:${away.line + 1}: a step of the action publishes in a workflow other than ${file ?? HUB}`)
+  const inRelease = own.filter((s) => s.file === file)
+  if (inRelease.length && (hubHeld || cdHeld)) {
+    const whereHeld = hubHeld ? `${HUB} (hub:publish:${CHANNEL})` : 'the region'
+    manual.push(`${file}:${inRelease[0].line + 1}: the job ${inRelease[0].job} announces with the action, and so does the job ${CHANNEL} of ${whereHeld}`)
+  }
+  const ownJobs = [...new Set(inRelease.map((s) => s.job.toLowerCase()))]
+  if (!hubHeld && !cdHeld && ownJobs.length > 1) {
+    const second = inRelease.find((s) => s.job.toLowerCase() === ownJobs[1])
+    manual.push(`${file}:${second.line + 1}: multiple jobs (${ownJobs.join(', ')}) announce with the action; keep one`)
+  }
   if (manual.length) return { manual }
   if (own.length) {
     const job = own[0].job
-    return { kind: 'own', job, line: own[0].line, catalogs: uniqueRepositories(own.filter((s) => s.job === job).flatMap((s) => s.catalogs)) }
+    return { kind: 'own', location: 'release', file, job, line: own[0].line, catalogs: uniqueRepositories(own.filter((s) => s.job === job).flatMap((s) => s.catalogs)) }
   }
-  return { kind: held ? 'region' : null, version: held?.version, job: CHANNEL, catalogs: uniqueRepositories([...rows, ...publish.flatMap((s) => s.catalogs)]), steps: publish.length, bound: publish.every((s) => s.matrix && s.job.toLowerCase() === CHANNEL), pairs: Boolean(held) && !held.matrix, rows }
+  const location = hubHeld ? 'hub' : cdHeld ? 'release' : null
+  return { kind: held ? 'region' : null, location, file: held?.file ?? file, version: held?.version, job: CHANNEL, catalogs: uniqueRepositories([...rows, ...publish.flatMap((s) => s.catalogs)]), steps: publish.length, bound: publish.every((s) => s.matrix && s.job.toLowerCase() === CHANNEL), pairs: Boolean(cdHeld) && !cdHeld.matrix, rows }
+}
+
+const formatScalar = (v) =>
+  v.includes('/') && /^[A-Za-z0-9._/][A-Za-z0-9._/{}:?=&%+,;~@!$()*#-]*$/.test(v) && !/: |:$| #/.test(v) ? v : `'${v.replaceAll("'", "''")}'`
+
+// SHA_PIN matches any immutable 40-char commit SHA reference of the action,
+// bare or with any trailing comment (e.g. `# vX.Y.Z` or `# pinned`).
+const SHA_PIN = /^octomation\/changelog-action@[0-9a-f]{40}(?:\s+#.*)?$/i
+
+// publishJob preserves user/repo configuration inside a recognized
+// `# hub:publish:changelog v1` region of cd.hub.yml (needs, if, tag/source-tag,
+// links, local ./ self-use, custom inputs such as kind/thumb/dry-run, step ids,
+// comments, and existing matrix rows), updating only what needs syncing: the
+// pinned action ref (never downgrading a 40-char SHA to an offline tag mark),
+// explicitly changed shared inputs (project, notes-url, note), and any missing
+// destination row in strategy.matrix.include.
+export function publishJob(lines, { file, catalogs, uses, inputValues = {}, self }, report) {
+  const layout = jobsLayout(lines)
+  const held = publishRegion(lines, file)
+  if (held instanceof Error) throw held
+  if (!held) return lines
+  if (indentOf(lines[held.start]) !== layout.indent) throw new Unsure(held.start, `${file}:${held.start + 1}: # hub:publish:${CHANNEL} is not at the indentation of the jobs`)
+  if (held.version > 1) {
+    report.push(`${file}: hub:publish:${CHANNEL} v${held.version} is newer than this skill's v1: left as it is`)
+    return lines
+  }
+  const beforeSlice = lines.slice(held.start, held.end + 1)
+  const next = [...lines]
+
+  // 1. Update action uses: pin when appropriate (preserve ./ self-use and never
+  // downgrade an existing 40-char SHA pin to an offline placeholder).
+  if (uses) {
+    const rNow = publishRegion(next, file)
+    const { steps } = actionSteps(next, { self })
+    const pubStep = steps.find((s) => s.command === 'publish' && rNow.start <= s.start && s.end <= rNow.end)
+    if (pubStep) {
+      const uIdx = next.findIndex((l, i) => i >= pubStep.start && i <= pubStep.end && /^\s*(?:-\s+)?uses:\s*/.test(l))
+      if (uIdx >= 0) {
+        const rawUses = /^\s*(?:-\s+)?uses:\s*(.+?)\s*$/.exec(next[uIdx])[1]
+        const curUses = rawUses.replace(/^(['"])([^'"]+)\1(\s+#.*)?$/, '$2$3')
+        if (!self && curUses !== uses && (SHA_PIN.test(uses) || !SHA_PIN.test(curUses))) {
+          next[uIdx] = next[uIdx].replace(/^(\s*(?:-\s+)?uses:\s*).+$/, `$1${uses}`)
+        }
+      }
+    }
+  }
+
+  // 2. Update shared inputs (project, notes-url, note) when explicitly set or
+  // changed; when --note is explicitly reset to DEFAULT_NOTE, remove any stale
+  // `note:` override so link, check, and publish all agree on the default.
+  const resetNote = Boolean(inputValues.resetNote || inputValues.note === DEFAULT_NOTE)
+  const syncInputs = [
+    ['project', inputValues.project || '', false],
+    ['notes-url', inputValues.notesUrl || '', false],
+    ['note', inputValues.note && inputValues.note !== DEFAULT_NOTE ? inputValues.note : '', resetNote],
+  ].filter(([, v, remove]) => Boolean(v) || remove)
+  if (syncInputs.length) {
+    for (const [key, wantVal, remove] of syncInputs) {
+      const rNow = publishRegion(next, file)
+      const j = jobsLayout(next).jobs.find((x) => rNow.start < x.start && x.start < rNow.end && x.name.toLowerCase() === CHANNEL)
+      const { steps } = actionSteps(next, { self })
+      const pubStep = steps.find((s) => s.command === 'publish' && rNow.start <= s.start && s.end <= rNow.end)
+      if (!j || !pubStep) break
+      const stepObj = (Array.isArray(j.value.steps) ? j.value.steps : []).find((s) => s && typeof s === 'object' && where.get(s)?.n === pubStep.start)
+      const w = stepObj?.with
+      if (!w || typeof w !== 'object' || Array.isArray(w)) continue
+      const curVal = typeof w[key] === 'string' ? w[key] : ''
+      if (remove) {
+        if (!Object.hasOwn(w, key)) continue
+        const wPos = where.get(w)
+        if (!wPos) throw new Unsure(pubStep.start, `${file}:${pubStep.start + 1}: with: of the publish step is not a block mapping`)
+        const kLine = wPos.keys.get(key)
+        const afterKeys = [...wPos.keys.values()].filter((ln) => ln > kLine)
+        let kEnd = afterKeys.length ? Math.min(...afterKeys) - 1 : wPos.end
+        while (kEnd > kLine && content(next[kEnd]).trim() === '') kEnd--
+        next.splice(kLine, kEnd - kLine + 1)
+        continue
+      }
+      if (curVal === wantVal) continue
+      const wPos = where.get(w)
+      if (!wPos) throw new Unsure(pubStep.start, `${file}:${pubStep.start + 1}: with: of the publish step is not a block mapping`)
+      if (wPos.keys.has(key)) {
+        const kLine = wPos.keys.get(key)
+        next[kLine] = `${' '.repeat(indentOf(next[kLine]))}${key}: ${formatScalar(wantVal)}`
+      } else {
+        const keyIndent = ' '.repeat(indentOf(next[wPos.n]))
+        next.splice(wPos.end + 1, 0, `${keyIndent}${key}: ${formatScalar(wantVal)}`)
+      }
+    }
+  }
+
+  // 3. Append any missing destination rows to strategy.matrix.include at the
+  // existing row indentation, preserving all existing rows and their order.
+  {
+    const rNow = publishRegion(next, file)
+    const j = jobsLayout(next).jobs.find((x) => rNow.start < x.start && x.start < rNow.end && x.name.toLowerCase() === CHANNEL)
+    const m = j ? matrixRows(j.value, next) : { why: 'no job' }
+    if (!m.why) {
+      const missing = catalogs.filter((c) => !m.catalogs.some((e) => e.toLowerCase() === c.toLowerCase()))
+      if (missing.length) {
+        const rowIndent = ' '.repeat(indentOf(next[m.span[0]]))
+        const toAdd = missing.map((c) => `${rowIndent}${row(c).trimStart()}`)
+        next.splice(m.span[1] + 1, 0, ...toAdd)
+      }
+    }
+  }
+
+  const rAfter = publishRegion(next, file)
+  const afterSlice = next.slice(rAfter.start, rAfter.end + 1)
+  if (beforeSlice.join('\n') === afterSlice.join('\n')) return lines
+  report.push(`${file}: hub:publish:${CHANNEL} v${held.version} updated:\n${diff(beforeSlice, afterSlice)}`)
+  return next
 }
 
 // announceJob puts the region of the job changelog into the release
@@ -783,16 +954,18 @@ export function announcement(root, { self = own(root) } = {}) {
   const { tagged, blockers } = findRelease(all)
   const unsure = blockers.filter((b) => b.unsure)
   if (unsure.length) return { manual: unsure.map((b) => `${b.w.file}:${b.n + 1}: it cannot be read for certain (${b.unsure}), so how the release is announced cannot be told`) }
+  const hubW = all.find((w) => w.file === HUB)
+  const hubPub = hubW ? publishRegion(split(hubW.text).lines, HUB) : null
   // with no one release workflow, the workflow that holds the region, when
   // one does
   const holders = all.filter((w) => announceRegion(split(w.text).lines, w.file) !== null)
   const file = tagged.length === 1 ? tagged[0].w.file : tagged.length === 0 && holders.length === 1 ? holders[0].file : null
   if (!file && holders.length) return { manual: [`${holders.map((w) => w.file).join(', ')}: the region hub:announce:${CHANNEL} is held, and the workflow that releases cannot be told (${tagged.length} push tags), so how the release is announced cannot be told`] }
-  if (!file) return null
+  if (!file && !hubPub) return null
   try {
     const s = announceState(all, file, self)
-    if (s.manual) return { manual: s.manual, file }
-    return s.kind ? { ...s, file } : null
+    if (s.manual) return { manual: s.manual, file: s.file ?? file ?? HUB }
+    return s.kind ? { ...s, file: s.file ?? file } : null
   } catch {
     return null
   }
@@ -848,13 +1021,13 @@ const CD = '.github/workflows/cd.yml'
 // region), job, catalogs } of the job that announces after the plan, or
 // null when that is left to a person. catalog: the changelog the other hubs link to, which the check of
 // CI names, the first of catalogs unless given.
-export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs, hub = null, self = own(root), lint = null, seam = {} }) {
+export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs, inputValues = {}, uses = null, hub = null, self = own(root), lint = null, seam = {} }) {
   const writes = new Map()
   const report = []
   const refusals = []
   const manual = []
   let announce = null
-  let mine = false
+  let mineFile = null
   const all = workflows(root)
   const byFile = new Map(all.map((w) => [w.file, w]))
   const unsure = (file, err) => manual.push(`${err.message.startsWith(file) ? '' : `${file}:${(err.line ?? 0) + 1}: `}${err.message}: not read for certain, so not changed; wire it by hand`)
@@ -874,20 +1047,78 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
   const at = (r) => `${r.w.file}:${r.n + 1}`
   if (hub !== null && hub !== byFile.get(HUB)?.raw) writes.set(HUB, hub)
 
+  // Check malformed hub:publish:changelog / hub:announce:changelog marker pairs
+  // and cross-file duplicate managed regions upfront so broken or duplicate
+  // regions always refuse regardless of triggers and write nothing.
+  const hubTextNow = planned(HUB)
+  const hubPub = hubTextNow !== undefined ? publishRegion(split(hubTextNow).lines, HUB) : null
+  if (hubPub instanceof Error) refusals.push(hubPub.message)
+  for (const w of all) {
+    const ar = announceRegion(split(w.text).lines, w.file)
+    if (ar instanceof Error) refusals.push(ar.message)
+    else if (ar && hubPub && !(hubPub instanceof Error)) {
+      refusals.push(`${HUB}:${hubPub.start + 1}: both ${HUB} (hub:publish:${CHANNEL}) and ${w.file} (hub:announce:${CHANNEL}) hold a ${CHANNEL} publisher; keep one`)
+    }
+    if (w.file !== HUB) {
+      const pr = publishRegion(split(w.text).lines, w.file)
+      if (pr instanceof Error) refusals.push(pr.message)
+    }
+  }
+
+  const updateHubPublish = (s) => {
+    const currentHub = planned(HUB)
+    if (currentHub === undefined) return
+    const hf = split(currentHub)
+    if (catalogs.length > MATRIX_MAX) {
+      const r = publishRegion(hf.lines, HUB)
+      manual.push(`${HUB}:${(r?.start ?? 0) + 1}: the job ${CHANNEL} would list ${catalogs.length} changelogs, and a matrix makes at most ${MATRIX_MAX} jobs: delete rows and run the skill again`)
+      return
+    }
+    try {
+      hf.lines = publishJob(hf.lines, { file: HUB, catalogs, uses, inputValues, self }, report)
+      write(HUB, join_(hf))
+      announce = { kind: 'region', location: 'hub', file: HUB, job: CHANNEL, catalogs }
+      mineFile = HUB
+    } catch (err) {
+      if (err instanceof Unsure) unsure(HUB, err)
+      else refusals.push(err.message)
+    }
+  }
+
   // 1. the release workflow: the one whose tags take vX.Y.Z, or cd.yml when
   // none can run on a push of a tag; the job hub, then the job changelog,
-  // after the job that makes the release
+  // after the job that makes the release (unless cd.hub.yml already holds a
+  // managed # hub:publish:changelog v1 region)
   const { tagged, blockers } = findRelease(all)
   let release = null
+  let dispatchHubCaller = false
   if (tagged.length > 1) {
     manual.push(`${at(tagged[0])}: more than one workflow names the release tags (${tagged.map(at).join(', ')}): no job hub or ${CHANNEL} added; add them by hand to the one that releases (${BY_HAND})`)
   } else if (tagged.length === 1) release = tagged[0].w
   else if (blockers.length) {
     for (const r of blockers) manual.push(`${at(r)}: ${r.unsure ? `it cannot be read for certain (${r.unsure})` : `it can run on ${r.push}${r.tagged ? '' : ' and names no tags that take vX.Y.Z'}`}: it may make the release, so no ${CD} is written and no job hub or ${CHANNEL} added; name the release tags (push: { tags: [ 'v*' ] }) and run the skill again, or wire the release by hand (${BY_HAND})`)
   } else if (byFile.has(CD)) {
-    manual.push(`${CD}:${lineOfOn(split(byFile.get(CD).text).lines) + 1}: it exists and runs on no tag: no job hub or ${CHANNEL} added; add them by hand (${BY_HAND})`)
+    const cdLines = split(byFile.get(CD).text).lines
+    let callsHub = false
+    try {
+      callsHub = Boolean(hubPub && !(hubPub instanceof Error)) && jobsOf(cdLines).some((j) => typeof j.value.uses === 'string' && j.value.uses.trim() === CALL)
+    } catch (err) {
+      if (!(err instanceof Unsure)) throw err
+    }
+    if (callsHub) dispatchHubCaller = true
+    else manual.push(`${CD}:${lineOfOn(cdLines) + 1}: it exists and runs on no tag: no job hub or ${CHANNEL} added; add them by hand (${BY_HAND})`)
   } else {
     release = { file: CD, text: withInputs(templates['cd.yml'], inputs) }
+  }
+  if (dispatchHubCaller && !refusals.length) {
+    try {
+      const s = announceState(all, CD, self)
+      if (s.manual) manual.push(...s.manual.map((m) => `${m}: settle it and run the skill again`))
+      else if (s.kind === 'region' && s.location === 'hub') updateHubPublish(s)
+    } catch (err) {
+      if (err instanceof Unsure) unsure(HUB, err)
+      else refusals.push(err.message)
+    }
   }
   if (release) {
     const { file } = release
@@ -934,28 +1165,32 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
           const rows = rowLines(w)
           return split(w.text).lines.flatMap((l, i) => (/cd\.hub\.yml/i.test(content(l)) && !rows.has(i) && !direct(w, i) ? [`${w.file}:${i + 1}`] : []))
         })
+        const s = d.odd ? { manual: [`${file}:${d.odd.line + 1}: workflow_dispatch has an input ${d.odd.name} that is not a boolean: whether a dispatch is a dry run cannot be told`] } : announceState(all, file, self)
+        const hubConflict = Boolean(s.manual?.some((m) => m.includes(HUB)))
         if (elsewhere.length) manual.push(`${elsewhere[0]}: it names cd.hub.yml outside the call of the release workflow (${elsewhere.join(', ')}): the hub may run from there already, so no job hub is added; check it, or add the job of templates/hub.job.yml by hand`)
         else if (callers.length > 1) manual.push(`${file}:${callers[1].start + 1}: the jobs ${callers.map((j) => j.name).join(' and ')} call ${CALL}: keep one`)
         else if (callers.length === 1) {
           const c = callers[0].value
           const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
           const needs = [c.needs ?? []].flat().map((n) => String(n).toLowerCase())
-          if (!same(c.with, want.with) || !same(c.secrets, want.secrets) || !needs.includes(job.toLowerCase())) manual.push(`${file}:${callers[0].start + 1}: the job ${callers[0].name} calls ${CALL} otherwise than templates/hub.job.yml (needs ${job}, with, secrets): left as it is, check it`)
+          const withOk = same(c.with, want.with) || (d.tag && same(c.with, { tag: '${{ inputs.tag || github.ref_name }}' }))
+          if (!withOk || !same(c.secrets, want.secrets) || !needs.includes(job.toLowerCase())) manual.push(`${file}:${callers[0].start + 1}: the job ${callers[0].name} calls ${CALL} otherwise than templates/hub.job.yml (needs ${job}, with, secrets): left as it is, check it`)
           else if (misfit) manual.push(`${misfit}: the job ${callers[0].name} of ${file}:${callers[0].start + 1} calls it so: left as it is, check both`)
         } else if (named) manual.push(`${file}:${named.start + 1}: the job ${named.name} does not call ${CALL}; left as it is, check it`)
         else if (misfit) manual.push(`${misfit}: no job hub is added to ${file}; make ${HUB} take the call of templates/hub.job.yml, or call it by hand`)
-        else {
+        else if (!hubConflict) {
           f.lines = addJob(f.lines, templates['hub.job.yml'].replaceAll('<job>', () => job))
           f.trailing = true
           report.push(`${file}: job hub added after ${job}`)
         }
-        const s = d.odd ? { manual: [`${file}:${d.odd.line + 1}: workflow_dispatch has an input ${d.odd.name} that is not a boolean: whether a dispatch is a dry run cannot be told`] } : announceState(all, file, self)
         const clash = jobNamed(found.jobs, CHANNEL)
         const BY_HAND_JOB = `no job ${CHANNEL} is added; settle it and run the skill again, or add the job of templates/announce.changelog.yml by hand`
         if (s.manual) manual.push(...s.manual.map((m) => `${m}: ${BY_HAND_JOB}`))
-        else if (s.kind === 'own') {
+        else if (s.kind === 'region' && s.location === 'hub') {
+          updateHubPublish(s)
+        } else if (s.kind === 'own') {
           report.push(`${file}:${s.line + 1}: the job ${s.job} announces the release with ${ACTION} already: it is the project's own and left as it is, and the job ${CHANNEL} is not added. To let this skill keep the announcement, remove that job and run the skill again`)
-          announce = { kind: 'own', job: s.job, catalogs: s.catalogs }
+          announce = { kind: 'own', location: 'release', file, job: s.job, catalogs: s.catalogs }
         } else if (!s.kind && clash) manual.push(`${file}:${clash.start + 1}: a job ${clash.name} is there already and does not announce with ${ACTION}: ${BY_HAND_JOB.replace('settle it', 'rename that job')}`)
         else if (catalogs.length > MATRIX_MAX) {
           const at = announceRegion(f.lines, file)?.start ?? found.job.start
@@ -970,8 +1205,8 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
           else {
             f.lines = announceJob(f.lines, { file, text }, report)
             f.trailing = true
-            announce = { kind: 'region', job: CHANNEL, catalogs }
-            mine = true
+            announce = { kind: 'region', location: 'release', file, job: CHANNEL, catalogs }
+            mineFile = file
           }
         }
       }
@@ -1092,7 +1327,7 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
     dropped.add(file)
     for (let i = report.length - 1; i >= 0; i--) if (report[i].startsWith(file)) report.splice(i, 1)
     manual.push(bad.message ?? `${file}:${bad.line + 1}: ${bad.why}, in the text the skill would write: the file is left as it is; wire it by hand`)
-    if (file === release?.file) announce = null
+    if (file === release?.file || file === mineFile) announce = null
   }
   // a new file never goes over another under another spelling: a file
   // system that ignores case would take it for the same
@@ -1148,11 +1383,12 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
       if (blockers.length) drop(CD, { line: 0, why: `${blockers[0].w.file} can run on a push of a tag too (${blockers[0].unsure ?? blockers[0].push})` })
     }
     // the job changelog the skill writes is the one announcement
-    if (mine && writes.has(release.file)) {
-      const s = announceState(after(), release.file, self)
+    if (mineFile && writes.has(mineFile)) {
+      const s = announceState(after(), release?.file ?? null, self)
       const want = catalogs.map((c) => c.toLowerCase()).join(', ')
-      if (s.kind !== 'region') drop(release.file, { line: 0, why: `the job ${CHANNEL} would not be the one announcement (${s.manual?.[0] ?? 'none read'})` })
-      else if (s.steps !== 1 || !s.bound || s.rows.map((c) => c.toLowerCase()).join(', ') !== want) drop(release.file, { line: 0, why: `the job ${CHANNEL} would not announce in ${want} by one step that reads the row of its matrix, as planned (${s.steps} steps, rows ${s.rows.join(', ') || 'none'})` })
+      const got = uniqueRepositories(s.rows ?? []).map((c) => c.toLowerCase()).join(', ')
+      if (s.kind !== 'region') drop(mineFile, { line: 0, why: `the job ${CHANNEL} would not be the one announcement (${s.manual?.[0] ?? 'none read'})` })
+      else if (s.steps !== 1 || !s.bound || (mineFile === HUB ? got !== want : s.rows.map((c) => c.toLowerCase()).join(', ') !== want)) drop(mineFile, { line: 0, why: `the job ${CHANNEL} would not announce in ${want} by one step that reads the row of its matrix, as planned (${s.steps} steps, rows ${s.rows.join(', ') || 'none'})` })
     }
     again = writes.size < count
   }
@@ -1187,7 +1423,7 @@ export function plan(root, { templates, catalogs, catalog = catalogs[0], inputs,
       settle()
     }
   } else if (lint?.skip && writes.size) report.push(`workflows: not linted (${lint.skip}): lint them before the commit`)
-  if (writes.has(CD) && !byFile.has(CD)) report.unshift(`${CD}: written; a stable tag vX.Y.Z checks its note, makes the GitHub release from it, then runs .github/workflows/cd.hub.yml${announce ? ' and announces the release' : ''}`)
+  if (writes.has(CD) && !byFile.has(CD)) report.unshift(`${CD}: written; a stable tag vX.Y.Z checks its note, makes the GitHub release from it, then runs .github/workflows/cd.hub.yml${announce?.location === 'release' ? ' and announces the release' : ''}`)
   return { writes, report, refusals, manual, announce, dropped }
 }
 

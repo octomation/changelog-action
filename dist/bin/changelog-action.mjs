@@ -1141,6 +1141,14 @@ function regions(lines) {
   return { begin, end, list };
 }
 var diff = (before2, after) => [...before2.map((l) => `- ${l}`), ...after.map((l) => `+ ${l}`)].join("\n");
+function publishRegion(lines, channel) {
+  const openRe = new RegExp(`^\\s*# hub:publish:${channel} v(\\d+)\\s*$`);
+  const closeRe = new RegExp(`^\\s*# \\/hub:publish:${channel}\\s*$`);
+  const opens = lines.flatMap((l, i) => openRe.test(l) ? [i] : []);
+  const closes = lines.flatMap((l, i) => closeRe.test(l) ? [i] : []);
+  if (opens.length !== 1 || closes.length !== 1 || closes[0] < opens[0]) return null;
+  return { from: opens[0], to: closes[0] };
+}
 function connect(opts) {
   const root = opts.root || ".";
   const file = join4(root, WORKFLOW);
@@ -1151,7 +1159,8 @@ function connect(opts) {
   const text = created ? SKELETON : readFileSync2(file, "utf8");
   if (text.includes("\r")) throw new UsageError(`${WORKFLOW} holds carriage returns; nothing was changed`);
   const lines = text.split("\n");
-  if (RESERVED.includes(channel) || jobs(lines).some((j) => j.name === channel)) {
+  const pub = publishRegion(lines, channel);
+  if (RESERVED.includes(channel) || jobs(lines).some((j) => j.name === channel && !(pub && j.from > pub.from && j.from < pub.to))) {
     throw new UsageError(`--channel ${channel} is the name of a job of the workflow or of another type of the line; choose another name. Nothing was changed`);
   }
   const merged = fixMerge(lines);
@@ -1167,8 +1176,9 @@ function connect(opts) {
   const self = isSelf(root);
   const isAction = (ref) => ref.startsWith(`${ACTION}@`) || self && ref === "./";
   const old = mine ? lines.slice(mine.from, mine.to + 1) : [];
+  const pubLines = pub ? lines.slice(pub.from, pub.to + 1) : [];
   const ownStep = mine ? stepInputs(old, isAction)[0] || {} : {};
-  const elsewhere = workflowInputs(root, isAction);
+  const elsewhere = [...workflowInputs(root, isAction), ...stepInputs(pubLines, isAction)];
   const pick = (key, given, { guess = true } = {}) => {
     if (given) return given;
     if (ownStep[key]) return ownStep[key];
@@ -1186,7 +1196,11 @@ function connect(opts) {
   if (notesUrl && (notesUrl.includes("${{") || !plainURL(notesUrl.replaceAll("{tag}", "v0.0.0")))) throw new UsageError(`notes-url ${notesUrl} is not a plain https URL with a host; nothing was changed`);
   const note2 = pick("note", opts.note) || DEFAULT_NOTE;
   if (note2.includes("${{") || !/^[A-Za-z0-9._/{}-]+$/.test(note2)) throw new UsageError(`note ${note2} is not a plain path; nothing was changed`);
-  const kept = old.map((l) => /^\s*uses:\s*(octomation\/changelog-action@[0-9a-f]{40} # v\d+\.\d+\.\d+)\s*$/.exec(l)?.[1]).find(Boolean);
+  const shaUses = /^\s*(?:-\s+)?uses:\s*(?:['"])?(octomation\/changelog-action@[0-9a-f]{40})(?:['"])?(\s+#.*)?\s*$/i;
+  const kept = [...old, ...pubLines].map((l) => {
+    const m = shaUses.exec(l);
+    return m ? `${m[1]}${(m[2] ?? "").trimEnd()}` : null;
+  }).find(Boolean);
   const uses = usesOf({ self, pin: opts.pin, version: opts.version, kept, resolve: opts.resolve });
   const want = region({ channel, uses: uses.uses, catalog, project, notesUrl, note: note2 });
   const noted = uses.note ? { note: uses.note } : {};

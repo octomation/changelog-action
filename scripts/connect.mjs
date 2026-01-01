@@ -9,12 +9,13 @@
 //       # /hub:link:changelog
 //
 // between "# hub:links begin" and "# hub:links end", after the region of the
-// channel before it in the alphabet, else right after the begin marker. The
-// changelog publishes nothing through cd.hub.yml: its announcement stays in
-// the release workflow. A region of the same version and text is left alone,
-// a changed or older one is replaced whole, a newer one is left with a note.
-// Text outside the region is never touched. Without cd.hub.yml it writes the
-// skeleton of cd.hub.yml with the region, as a hub action's skill would.
+// channel before it in the alphabet, else right after the begin marker. A
+// project may announce either through # hub:publish:changelog v1 in cd.hub.yml
+// or through # hub:announce:changelog v1 in the release workflow. A region of
+// the same version and text is left alone, a changed or older one is replaced
+// whole, a newer one is left with a note. Text outside the region is never
+// touched. Without cd.hub.yml it writes the skeleton of cd.hub.yml with the
+// region, as a hub action's skill would.
 // The step pins the action by the commit of the tag of this version, read
 // with git ls-remote at every run, as the hub actions' skills pin theirs.
 // The changelog repository of the link is named by whoever connects: the
@@ -343,6 +344,17 @@ export function regions(lines) {
 // diff is a plain listing of the lines that go and the lines that come.
 const diff = (before, after) => [...before.map((l) => `- ${l}`), ...after.map((l) => `+ ${l}`)].join('\n')
 
+// publishRegion finds a single well-formed `# hub:publish:<channel> vN` …
+// `# /hub:publish:<channel>` pair in lines: { from, to }, or null.
+function publishRegion(lines, channel) {
+  const openRe = new RegExp(`^\\s*# hub:publish:${channel} v(\\d+)\\s*$`)
+  const closeRe = new RegExp(`^\\s*# \\/hub:publish:${channel}\\s*$`)
+  const opens = lines.flatMap((l, i) => (openRe.test(l) ? [i] : []))
+  const closes = lines.flatMap((l, i) => (closeRe.test(l) ? [i] : []))
+  if (opens.length !== 1 || closes.length !== 1 || closes[0] < opens[0]) return null
+  return { from: opens[0], to: closes[0] }
+}
+
 // connect writes the region into root/.github/workflows/cd.hub.yml and
 // returns { status, message, diff?, note? }: status is created (from the
 // skeleton), added, updated, unchanged or newer; note, when the step could
@@ -360,7 +372,8 @@ export function connect(opts) {
   const text = created ? SKELETON : readFileSync(file, 'utf8')
   if (text.includes('\r')) throw new UsageError(`${WORKFLOW} holds carriage returns; nothing was changed`)
   const lines = text.split('\n')
-  if (RESERVED.includes(channel) || jobs(lines).some((j) => j.name === channel)) {
+  const pub = publishRegion(lines, channel)
+  if (RESERVED.includes(channel) || jobs(lines).some((j) => j.name === channel && !(pub && j.from > pub.from && j.from < pub.to))) {
     throw new UsageError(`--channel ${channel} is the name of a job of the workflow or of another type of the line; choose another name. Nothing was changed`)
   }
   // the step that collects the links first, so that a refusal names the
@@ -383,8 +396,9 @@ export function connect(opts) {
   const self = isSelf(root)
   const isAction = (ref) => ref.startsWith(`${ACTION}@`) || (self && ref === './')
   const old = mine ? lines.slice(mine.from, mine.to + 1) : []
+  const pubLines = pub ? lines.slice(pub.from, pub.to + 1) : []
   const ownStep = mine ? stepInputs(old, isAction)[0] || {} : {}
-  const elsewhere = workflowInputs(root, isAction)
+  const elsewhere = [...workflowInputs(root, isAction), ...stepInputs(pubLines, isAction)]
   const pick = (key, given, { guess = true } = {}) => {
     if (given) return given
     if (ownStep[key]) return ownStep[key]
@@ -402,7 +416,16 @@ export function connect(opts) {
   if (notesUrl && (notesUrl.includes('${{') || !plainURL(notesUrl.replaceAll('{tag}', 'v0.0.0')))) throw new UsageError(`notes-url ${notesUrl} is not a plain https URL with a host; nothing was changed`)
   const note = pick('note', opts.note) || DEFAULT_NOTE
   if (note.includes('${{') || !/^[A-Za-z0-9._/{}-]+$/.test(note)) throw new UsageError(`note ${note} is not a plain path; nothing was changed`)
-  const kept = old.map((l) => /^\s*uses:\s*(octomation\/changelog-action@[0-9a-f]{40} # v\d+\.\d+\.\d+)\s*$/.exec(l)?.[1]).find(Boolean)
+  // Recognize any immutable 40-char commit SHA pin of the action, bare or with
+  // any trailing comment (e.g. `# vX.Y.Z` or `# pinned`), so offline connect
+  // never downgrades an immutable commit pin to a tag.
+  const shaUses = /^\s*(?:-\s+)?uses:\s*(?:['"])?(octomation\/changelog-action@[0-9a-f]{40})(?:['"])?(\s+#.*)?\s*$/i
+  const kept = [...old, ...pubLines]
+    .map((l) => {
+      const m = shaUses.exec(l)
+      return m ? `${m[1]}${(m[2] ?? '').trimEnd()}` : null
+    })
+    .find(Boolean)
   const uses = usesOf({ self, pin: opts.pin, version: opts.version, kept, resolve: opts.resolve })
   const want = region({ channel, uses: uses.uses, catalog, project, notesUrl, note })
   const noted = uses.note ? { note: uses.note } : {}

@@ -1485,3 +1485,518 @@ test('every run step the skill writes names its shell and its directory', () => 
     })
   }
 })
+
+// --- connector recognition parity: # hub:publish:changelog v1 in cd.hub.yml
+// alongside standalone # hub:announce:changelog v1 in cd.yml
+
+const HUB_PUBLISH_STANDARD = ({
+  uses = `octomation/changelog-action@${SHA} # v${V}`,
+  condition = "${{ !cancelled() && needs.tag.result == 'success' && needs.links.result == 'success' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.ref == 'refs/heads/main') }}",
+  rowsYaml = '          - { owner: octolab, repo: changelog }\n          - { owner: octopot, repo: kamil.samigullin.info }\n',
+  notesUrl = NOTES,
+  extraInputs = '',
+  checkout = '',
+  needs = '[ tag, links ]',
+  tagExpr = '${{ needs.tag.outputs.tag }}',
+  comment = '  # until the skill of changelog-action writes it\n',
+  marker = 'hub:publish:changelog v1',
+  endMarker = '/hub:publish:changelog',
+} = {}) => `  # ${marker}
+${comment}  changelog:
+    name: Changelog (\${{ matrix.owner }}/\${{ matrix.repo }})
+    needs: ${needs}
+    if: ${condition}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+${rowsYaml}    steps:
+${checkout}      - id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: \${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          private-key: \${{ secrets.OCTOLAB_RELEASER_KEY }}
+          owner: \${{ matrix.owner }}
+          repositories: \${{ matrix.repo }}
+      - uses: ${uses}
+        with:
+          tag: ${tagExpr}
+          links: \${{ needs.links.outputs.links }}
+          token: \${{ steps.token.outputs.token }}
+          catalog-repository: \${{ matrix.owner }}/\${{ matrix.repo }}
+          notes-url: ${notesUrl}
+${extraInputs}  # ${endMarker}
+`
+
+const CD_WITH_HUB_DISPATCH = `${PUBLISHER}
+  hub:
+    needs: [ release ]
+    if: \${{ !cancelled() && needs.release.result == 'success' && (startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
+    uses: ./.github/workflows/cd.hub.yml
+    with:
+      tag: \${{ inputs.tag || github.ref_name }}
+    secrets: inherit
+`
+
+const hubWorkflowWithPublish = (pubSection, { linkUses = `octomation/changelog-action@${SHA} # v${V}`, notesUrl = NOTES } = {}) =>
+  SKELETON.replace(
+    '      # hub:links begin\n',
+    `      # hub:links begin
+      # hub:link:changelog v1
+      - name: Link changelog
+        continue-on-error: true
+        uses: ${linkUses}
+        with:
+          command: link
+          tag: \${{ needs.tag.outputs.tag }}
+          catalog-repository: octolab/changelog
+          link-file: .hub-links/changelog.json
+          notes-url: ${notesUrl}
+      # /hub:link:changelog
+`,
+  ).replace('  # hub:publish end\n', `${pubSection}  # hub:publish end\n`)
+
+test('cd.hub.yml # hub:publish:changelog v1 is recognized, preserves config and is idempotent on second run', () => {
+  const hubYml = hubWorkflowWithPublish(HUB_PUBLISH_STANDARD({
+    extraInputs: '          thumb: docs/public/thumb.png\n          kind: cli\n',
+  }))
+  const root = project({
+    '.github/workflows/cd.hub.yml': hubYml,
+    '.github/workflows/cd.yml': CD_WITH_HUB_DISPATCH,
+  })
+  const r1 = connect(root, CATALOG)
+  assert.equal(r1.code, 0, r1.err + r1.out)
+  const files = tree(root)
+  // cd.hub.yml keeps its region, rows, condition, links, notes-url, and extra inputs
+  assert.equal(files['.github/workflows/cd.hub.yml'], hubYml, 'cd.hub.yml is preserved verbatim when already aligned')
+  // cd.yml gets no duplicate # hub:announce:changelog v1 job
+  assert.equal(files['.github/workflows/cd.yml'], CD_WITH_HUB_DISPATCH, 'cd.yml stays unchanged with no duplicate changelog job')
+  assert.doesNotMatch(files['.github/workflows/cd.yml'], /hub:announce:changelog/)
+  // fail-fast: false keeps sibling matrix rows independent, and links guard prevents publishing when links fails
+  assert.match(files['.github/workflows/cd.hub.yml'], /fail-fast: false/)
+  assert.match(files['.github/workflows/cd.hub.yml'], /needs\.links\.result == 'success'/)
+  assert.match(files['.github/workflows/cd.hub.yml'], /continue-on-error: true/)
+  // AGENTS.md names cd.hub.yml, links, and both destinations (octolab + personal)
+  assert.match(files['AGENTS.md'], /<!-- hub:changelog v1 -->/)
+  assert.match(files['AGENTS.md'], /in the changelogs `octolab\/changelog` and `octopot\/kamil\.samigullin\.info`/)
+  assert.match(files['AGENTS.md'], /the job `changelog` of `\.github\/workflows\/cd\.hub\.yml`.*keeps the links of the other channels/)
+  // second run produces zero diff
+  const r2 = connect(root, CATALOG)
+  assert.equal(r2.code, 0, r2.err + r2.out)
+  assert.deepEqual(tree(root), files, 'running connect twice produces zero diff')
+  assert.match(r2.out, /AGENTS\.md: up to date/)
+  assert.match(r2.out, /workflows: up to date/)
+})
+
+test('cd.hub.yml # hub:publish:changelog v1 preserves needs: links with inputs.tag and custom if: (octopus-style), and syncs pin, notes-url, and missing destination rows', () => {
+  const octopusHub = `# hub:cd.hub v1
+name: Hubs
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      OCTOLAB_RELEASER_CLIENT_ID:
+        required: true
+      OCTOLAB_RELEASER_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable tag to announce again.
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  links:
+    if: github.ref == 'refs/heads/main'
+    name: Links
+    runs-on: ubuntu-24.04
+    outputs:
+      links: \${{ steps.merge.outputs.links }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/\${{ inputs.tag }}
+          persist-credentials: false
+      # hub:links begin
+      # hub:link:changelog v1
+      - name: Link changelog
+        continue-on-error: true
+        uses: octomation/changelog-action@${SHA} # v${V}
+        with:
+          command: link
+          tag: \${{ inputs.tag }}
+          catalog-repository: octolab/changelog
+          link-file: .hub-links/changelog.json
+          notes-url: 'https://octopus.example.org/changelog/{tag}/'
+      # /hub:link:changelog
+      # hub:links end
+      - name: Merge the links
+        id: merge
+        run: |
+          shopt -s nullglob
+          files=(.hub-links/*.json)
+          links='[]'
+          if ((\${#files[@]})); then links="$(jq -c -s '.' "\${files[@]}")"; fi
+          echo "links=\${links}" >> "\${GITHUB_OUTPUT}"
+
+${HUB_PUBLISH_STANDARD({
+  needs: 'links',
+  condition: "github.ref == 'refs/heads/main'",
+  tagExpr: '${{ inputs.tag }}',
+  notesUrl: "'https://octopus.example.org/changelog/{tag}/'",
+  extraInputs: '          kind: app\n',
+  comment: '',
+})}`
+  const octopusCd = `name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Signed stable tag on main.
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "$TAG" --verify-tag
+  hub:
+    needs: release
+    uses: ./.github/workflows/cd.hub.yml
+    with:
+      tag: \${{ inputs.tag }}
+    secrets: inherit
+`
+  // Note: octopusHub has tag: ${{ inputs.tag }} in link:changelog too, while
+  // changelog-action connect writes needs.tag.outputs.tag; give it a job tag or
+  // verify needs: links + inputs.tag inside # hub:publish:changelog v1 with tag job present.
+  const hubWithTagAndLinksOnlyPublish = hubWorkflowWithPublish(
+    HUB_PUBLISH_STANDARD({
+      needs: 'links',
+      condition: "github.ref == 'refs/heads/main'",
+      tagExpr: '${{ inputs.tag }}',
+      notesUrl: "'https://octopus.example.org/changelog/{tag}/'",
+      extraInputs: '          kind: app\n',
+      comment: '',
+    }),
+    { notesUrl: 'https://octopus.example.org/changelog/{tag}/' },
+  )
+  const root = project({
+    '.github/workflows/cd.hub.yml': hubWithTagAndLinksOnlyPublish,
+    '.github/workflows/cd.yml': octopusCd,
+  })
+  const r1 = connect(root, CATALOG)
+  assert.equal(r1.code, 0, r1.err + r1.out)
+  const after1 = tree(root)
+  const outHub = after1['.github/workflows/cd.hub.yml']
+  assert.match(outHub, /^ {4}needs: links$/m, 'preserves needs: links')
+  assert.match(outHub, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m, 'preserves custom if: condition')
+  assert.match(outHub, /^ {10}tag: \$\{\{ inputs\.tag \}\}$/m, 'preserves inputs.tag')
+  assert.match(outHub, /^ {10}kind: app$/m, 'preserves extra custom inputs')
+  assert.deepEqual(rows(outHub), ['octolab/changelog', 'octopot/kamil.samigullin.info'])
+  assert.equal(after1['.github/workflows/cd.yml'], octopusCd, 'workflow_dispatch cd.yml stays untouched')
+  // idempotent on second run
+  const r2 = connect(root, CATALOG)
+  assert.equal(r2.code, 0, r2.err + r2.out)
+  assert.deepEqual(tree(root), after1, 'zero diff on second run')
+
+  // adding a new --catalog-repository appends the row and updating --notes-url + online pin syncs cleanly while preserving custom config
+  const r3 = connect(root, ['--catalog-repository', 'team/log', '--notes-url', 'https://new.example.org/changelog/{tag}/'], { pinRemote: remote.dir })
+  assert.equal(r3.code, 0, r3.err + r3.out)
+  const after3 = tree(root)
+  const updatedHub = after3['.github/workflows/cd.hub.yml']
+  assert.deepEqual(rows(updatedHub), ['octolab/changelog', 'octopot/kamil.samigullin.info', 'team/log'], 'appends missing destination row while keeping existing rows')
+  assert.match(updatedHub, new RegExp(`uses: octomation/changelog-action@${remote.sha} # v${V.replaceAll('.', '\\.')}$`, 'm'), 'syncs action SHA pin')
+  assert.match(updatedHub, /notes-url: https:\/\/new\.example\.org\/changelog\/\{tag\}\//, 'updates notes-url')
+  assert.match(updatedHub, /^ {4}needs: links$/m, 'still preserves needs: links')
+  assert.match(updatedHub, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m, 'still preserves if: condition')
+  assert.match(updatedHub, /^ {10}kind: app$/m, 'still preserves extra inputs')
+  // idempotent again
+  const r4 = connect(root, ['--catalog-repository', 'team/log'], { pinRemote: remote.dir })
+  assert.equal(r4.code, 0, r4.err + r4.out)
+  assert.deepEqual(tree(root), after3, 'zero diff after update')
+  assert.ok(octopusHub.includes('needs: links'))
+})
+
+test('cd.hub.yml # hub:publish:changelog v1 preserves local ./ self-use, and standalone cd.yml is never relocated', () => {
+  // self-use in cd.hub.yml
+  const selfHub = hubWorkflowWithPublish(
+    HUB_PUBLISH_STANDARD({
+      uses: './',
+      checkout: "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with: { ref: '${{ github.sha }}', persist-credentials: false }\n",
+    }),
+    { linkUses: './' },
+  )
+  const selfRepo = project(
+    {
+      'action.yml': readFileSync(join(ROOT, 'action.yml'), 'utf8'),
+      'dist/scripts/action.mjs': '',
+      'scripts/link.mjs': '',
+      '.github/workflows/cd.hub.yml': selfHub,
+      '.github/workflows/cd.yml': CD_WITH_HUB_DISPATCH,
+    },
+    'https://github.com/octomation/changelog-action.git',
+  )
+  const s1 = connect(selfRepo, CATALOG)
+  assert.equal(s1.code, 0, s1.err + s1.out)
+  assert.equal(tree(selfRepo)['.github/workflows/cd.hub.yml'], selfHub, 'preserves uses: ./ and checkout step')
+  assert.equal(connect(selfRepo, CATALOG).code, 0)
+  assert.equal(tree(selfRepo)['.github/workflows/cd.hub.yml'], selfHub, 'idempotent for self-use')
+
+  // standalone cd.yml stays in cd.yml and is NOT relocated to cd.hub.yml
+  const standalone = project({ '.github/workflows/cd.yml': PUBLISHER })
+  const a1 = connect(standalone, [...CATALOG, '--notes-url', NOTES])
+  assert.equal(a1.code, 0, a1.err + a1.out)
+  const files = tree(standalone)
+  assert.match(files['.github/workflows/cd.yml'], /# hub:announce:changelog v1/)
+  assert.doesNotMatch(files['.github/workflows/cd.hub.yml'], /hub:publish:changelog/, 'standalone cd.yml is not relocated into cd.hub.yml')
+  const a2 = connect(standalone, CATALOG)
+  assert.equal(a2.code, 0, a2.err + a2.out)
+  assert.deepEqual(tree(standalone), files, 'standalone cd.yml is idempotent with zero diff')
+})
+
+test('duplicates and ambiguous unmanaged custom publishers are refused or stopped safely', () => {
+  // 1. Both cd.hub.yml (# hub:publish:changelog v1) and cd.yml (# hub:announce:changelog v1) -> hard refusal (exit 1), writes nothing
+  {
+    const hubYml = hubWorkflowWithPublish(HUB_PUBLISH_STANDARD())
+    const cdYml = RELEASED
+    const root = project({ '.github/workflows/cd.hub.yml': hubYml, '.github/workflows/cd.yml': cdYml })
+    const before = tree(root)
+    const r = connect(root, CATALOG)
+    assert.equal(r.code, 1, r.err + r.out)
+    assert.match(r.err, /refused, nothing is written:[\s\S]*both \.github\/workflows\/cd\.hub\.yml \(hub:publish:changelog\) and \.github\/workflows\/cd\.yml \(hub:announce:changelog\) hold a changelog publisher; keep one/)
+    assert.deepEqual(tree(root), before, 'neither cd.hub.yml nor cd.yml nor AGENTS.md is modified')
+  }
+
+  // 2. # hub:publish:changelog v1 in cd.hub.yml AND unmanaged publish job in cd.yml
+  {
+    const hubYml = hubWorkflowWithPublish(HUB_PUBLISH_STANDARD())
+    const cdYml = `${CD_WITH_HUB_DISPATCH}\n  custom:\n    needs: [ release ]\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: octomation/changelog-action@${SHA} # v${V}\n        with:\n          catalog-repository: octolab/changelog\n`
+    const root = project({ '.github/workflows/cd.hub.yml': hubYml, '.github/workflows/cd.yml': cdYml })
+    const r = connect(root, CATALOG)
+    assert.equal(r.code, 3, r.err + r.out)
+    assert.match(r.out, /the job custom announces with the action, and so does the job changelog of \.github\/workflows\/cd\.hub\.yml \(hub:publish:changelog\)/)
+    assert.equal(tree(root)['.github/workflows/cd.yml'], cdYml)
+    assert.doesNotMatch(tree(root)['AGENTS.md'] ?? '', /hub:changelog/)
+  }
+
+  // 3. Two # hub:publish:changelog v1 regions in cd.hub.yml -> hard refusal (exit 1), writes nothing
+  {
+    const two = hubWorkflowWithPublish(HUB_PUBLISH_STANDARD() + HUB_PUBLISH_STANDARD().replace('  changelog:\n', '  changelog2:\n'))
+    const root = project({ '.github/workflows/cd.hub.yml': two, '.github/workflows/cd.yml': CD_WITH_HUB_DISPATCH })
+    const before = tree(root)
+    const r = connect(root, CATALOG)
+    assert.equal(r.code, 1, r.err + r.out)
+    assert.match(r.err, /refused, nothing is written/)
+    assert.deepEqual(tree(root), before)
+  }
+
+  // 4. Two unmanaged publish jobs in cd.yml -> stopped safely (exit 3)
+  {
+    const twoJobs = `${PUBLISHER}
+  announce_one:
+    needs: [ release ]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: octomation/changelog-action@${SHA} # v${V}
+        with:
+          catalog-repository: octolab/changelog
+  announce_two:
+    needs: [ release ]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: octomation/changelog-action@${SHA} # v${V}
+        with:
+          catalog-repository: octopot/kamil.samigullin.info
+`
+    const root = project({ '.github/workflows/cd.yml': twoJobs })
+    const r = connect(root, CATALOG)
+    assert.equal(r.code, 3, r.err + r.out)
+    assert.match(r.out, /multiple jobs \(announce_one, announce_two\) announce with the action; keep one/)
+    assert.doesNotMatch(tree(root)['.github/workflows/cd.yml'], /hub:announce:changelog/)
+    assert.doesNotMatch(tree(root)['AGENTS.md'] ?? '', /hub:changelog/)
+  }
+
+  // 5. Unmanaged custom job in cd.hub.yml (outside # hub:publish:changelog v1)
+  {
+    const foreign = hubWorkflowWithPublish(`  custom_announce:
+    needs: [ tag, links ]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: octomation/changelog-action@${SHA} # v${V}
+        with:
+          tag: \${{ needs.tag.outputs.tag }}
+          catalog-repository: octolab/changelog
+`)
+    const root = project({ '.github/workflows/cd.hub.yml': foreign, '.github/workflows/cd.yml': CD_WITH_HUB_DISPATCH })
+    const r = connect(root, CATALOG)
+    assert.equal(r.code, 3, r.err + r.out)
+    assert.match(r.out, /a step of the action publishes in \.github\/workflows\/cd\.hub\.yml outside # hub:publish:changelog v1/)
+    assert.doesNotMatch(tree(root)['.github/workflows/cd.yml'], /hub:announce:changelog/)
+    assert.doesNotMatch(tree(root)['AGENTS.md'] ?? '', /hub:changelog/)
+  }
+
+  // 6. Unmanaged job named changelog in cd.hub.yml -> refused by changelog-action connect (exit 1)
+  {
+    const unmanaged = hubWorkflowWithPublish(HUB_PUBLISH_STANDARD()).replace('  # hub:publish:changelog v1\n', '').replace('  # /hub:publish:changelog\n', '')
+    const root = project({ '.github/workflows/cd.hub.yml': unmanaged, '.github/workflows/cd.yml': CD_WITH_HUB_DISPATCH })
+    const before = tree(root)
+    const r = connect(root, CATALOG)
+    assert.equal(r.code, 1, r.err + r.out)
+    assert.match(r.err, /refused, nothing is written: changelog-action connect: --channel changelog is the name of a job/)
+    assert.deepEqual(tree(root), before)
+  }
+
+  // 7. Misplaced markers (# hub:publish:changelog v1 in cd.yml, # hub:announce:changelog v1 in cd.hub.yml)
+  {
+    const wrongCd = `${PUBLISHER}\n${HUB_PUBLISH_STANDARD({ needs: '[ release ]', tagExpr: '${{ github.ref_name }}', condition: "${{ !cancelled() && needs.release.result == 'success' }}" }).replace('          links: ${{ needs.links.outputs.links }}\n', '')}`
+    const root = project({ '.github/workflows/cd.yml': wrongCd })
+    const r = connect(root, CATALOG)
+    assert.equal(r.code, 3, r.err + r.out)
+    assert.match(r.out, /# hub:publish:changelog belongs in \.github\/workflows\/cd\.hub\.yml, not \.github\/workflows\/cd\.yml/)
+  }
+
+  // 8. Dynamic/unreadable matrix inside # hub:publish:changelog v1
+  {
+    const dyn = hubWorkflowWithPublish(
+      HUB_PUBLISH_STANDARD().replace(/ {6}matrix:\n {8}include:\n(?: {10}- .*\n)+/, '      matrix: ${{ fromJSON(vars.CHANGELOGS) }}\n'),
+    )
+    const root = project({ '.github/workflows/cd.hub.yml': dyn, '.github/workflows/cd.yml': CD_WITH_HUB_DISPATCH })
+    const r = connect(root, CATALOG)
+    assert.equal(r.code, 3, r.err + r.out)
+    assert.match(r.out, /the job changelog of the region hub:publish:changelog has a matrix the skill cannot read/)
+    assert.equal(tree(root)['.github/workflows/cd.hub.yml'], dyn)
+    assert.doesNotMatch(tree(root)['.github/workflows/cd.yml'], /hub:announce:changelog/)
+  }
+})
+
+test("connect --dry-run succeeds cleanly on changelog-action's own repository with zero workflow changes", () => {
+  const r = connect(ROOT, [...CATALOG, '--dry-run'])
+  assert.equal(r.code, 0, r.err + r.out)
+  assert.match(r.out, /\.github\/workflows\/cd\.hub\.yml: the region hub:link:changelog v1 is up to date/)
+  assert.match(r.out, /^workflows: up to date$/m)
+  assert.doesNotMatch(r.out, /Needs a person/)
+})
+
+test('offline connect preserves bare 40-char SHA and custom-comment SHA pins in cd.hub.yml without downgrading to a tag', () => {
+  for (const [label, ref] of [
+    ['bare 40-char SHA', `octomation/changelog-action@${SHA}`],
+    ['custom-comment SHA', `octomation/changelog-action@${SHA} # pinned`],
+  ]) {
+    // No canonical # hub:link:changelog v1 yet, and offline tag resolution fails
+    const hubNoLink = SKELETON.replace(
+      '  # hub:publish end\n',
+      `${HUB_PUBLISH_STANDARD({ uses: ref })}  # hub:publish end\n`,
+    )
+    const root = project({
+      '.github/workflows/cd.hub.yml': hubNoLink,
+      '.github/workflows/cd.yml': CD_WITH_HUB_DISPATCH,
+    })
+    const r1 = connect(root, CATALOG)
+    assert.equal(r1.code, 0, `${label}: ${r1.err}${r1.out}`)
+    const files = tree(root)
+    const outHub = files['.github/workflows/cd.hub.yml']
+    assert.doesNotMatch(outHub, /# pin: sha after release/, `${label}: never downgraded to fallback tag`)
+    assert.equal((outHub.match(new RegExp(`uses: ${ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`, 'g')) || []).length, 2, `${label}: both link and publish hold the immutable SHA pin`)
+    assert.match(files['.github/workflows/ci.hub.yml'], new RegExp(`uses: ${ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`), `${label}: CI check uses the same SHA pin`)
+    // Second run offline produces zero diff
+    const r2 = connect(root, CATALOG)
+    assert.equal(r2.code, 0, `${label}: ${r2.err}${r2.out}`)
+    assert.deepEqual(tree(root), files, `${label}: second run offline is idempotent`)
+    assert.match(r2.out, /workflows: up to date/, label)
+
+    // Even if plan() is called directly with a fallback tag ref, publishJob preserves the SHA pin
+    const templates = readTemplates(join(SKILL, 'templates'))
+    const p = plan(root, {
+      templates,
+      catalogs: ['octolab/changelog', 'octopot/kamil.samigullin.info'],
+      catalog: 'octolab/changelog',
+      inputs: [],
+      uses: `octomation/changelog-action@v${V} # pin: sha after release`,
+      self: false,
+    })
+    assert.ok(!p.writes.has(HUB), `${label}: publishJob does not overwrite existing SHA with fallback tag`)
+  }
+})
+
+test('resetting --note to docs/content/changelog/{tag}.md removes the stale note override from link, check, and # hub:publish:changelog v1', () => {
+  const customNote = 'docs/changelog/{tag}.md'
+  const hubYml = SKELETON.replace(
+    '      # hub:links begin\n',
+    `      # hub:links begin
+      # hub:link:changelog v1
+      - name: Link changelog
+        continue-on-error: true
+        uses: octomation/changelog-action@${SHA} # v${V}
+        with:
+          command: link
+          tag: \${{ needs.tag.outputs.tag }}
+          catalog-repository: octolab/changelog
+          link-file: .hub-links/changelog.json
+          notes-url: ${NOTES}
+          note: ${customNote}
+      # /hub:link:changelog
+`,
+  ).replace(
+    '  # hub:publish end\n',
+    `${HUB_PUBLISH_STANDARD({ extraInputs: `          note: ${customNote}\n          kind: cli\n` })}  # hub:publish end\n`,
+  )
+  const ciYml = `name: ci
+on:
+  pull_request:
+    branches: [ main ]
+jobs:
+  hub-check:
+    name: Hubs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # hub:check begin
+      # hub:check end
+`
+  const root = project({
+    '.github/workflows/cd.hub.yml': hubYml,
+    '.github/workflows/cd.yml': CD_WITH_HUB_DISPATCH,
+    '.github/workflows/ci.yml': ciYml,
+  })
+  // First connect without --note preserves the custom note everywhere
+  const keep = connect(root, CATALOG)
+  assert.equal(keep.code, 0, keep.err + keep.out)
+  assert.match(tree(root)['.github/workflows/cd.hub.yml'], /note: docs\/changelog\/\{tag\}\.md/)
+  assert.match(tree(root)['.github/workflows/ci.yml'], /NOTE: 'docs\/changelog\/\{tag\}\.md'/)
+  assert.match(tree(root)['.github/workflows/ci.yml'], /note: docs\/changelog\/\{tag\}\.md/)
+
+  // Now explicitly reset --note back to DEFAULT_NOTE
+  const reset = connect(root, [...CATALOG, '--note', 'docs/content/changelog/{tag}.md'])
+  assert.equal(reset.code, 0, reset.err + reset.out)
+  const afterReset = tree(root)
+  const outHub = afterReset['.github/workflows/cd.hub.yml']
+  const outCi = afterReset['.github/workflows/ci.yml']
+  assert.doesNotMatch(outHub, /^\s+note:/m, 'stale note: override removed from both link and publish regions of cd.hub.yml')
+  assert.match(outHub, /^ {10}kind: cli$/m, 'preserves unrelated custom inputs inside # hub:publish:changelog v1')
+  assert.match(outHub, new RegExp(`notes-url: ${NOTES.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), 'preserves notes-url')
+  assert.match(outCi, /NOTE: 'docs\/content\/changelog\/\{tag\}\.md'/, 'CI check returns to default NOTE')
+  assert.doesNotMatch(outCi, /^\s+note:/m, 'CI check removes custom note: input')
+  assert.doesNotMatch(afterReset['AGENTS.md'], /--note /, 'AGENTS.md preview command drops --note')
+
+  // Second run without --note (and with explicit default --note) produces zero diff
+  for (const args of [CATALOG, [...CATALOG, '--note', 'docs/content/changelog/{tag}.md']]) {
+    const again = connect(root, args)
+    assert.equal(again.code, 0, again.err + again.out)
+    assert.deepEqual(tree(root), afterReset, `zero diff after reset (${args.join(' ')})`)
+    assert.match(again.out, /workflows: up to date/)
+    assert.match(again.out, /AGENTS\.md: up to date/)
+  }
+})

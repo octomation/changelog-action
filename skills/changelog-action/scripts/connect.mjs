@@ -262,7 +262,7 @@ export function connect({ path = '.', catalog, notesUrl, project, note, action, 
   const noteText = (inputs.note || DEFAULT_NOTE).replaceAll("'", "''")
   const templates = Object.fromEntries(Object.entries(readTemplates(join(HERE, '../templates'))).map(([f, t]) => [f, pinned(t, uses, v).replaceAll('<note>', () => noteText)]))
   // the text of cd.hub.yml is planned and checked with the rest
-  const p = workflow ? plan(root, { templates, catalogs, catalog, inputs: inputs.lines, hub, lint: linter() }) : null
+  const p = workflow ? plan(root, { templates, catalogs, catalog, inputs: inputs.lines, inputValues: { project: inputs.project, notesUrl: inputs.notesUrl, note: inputs.note, resetNote: note === DEFAULT_NOTE }, uses, hub, lint: linter() }) : null
   if (p?.refusals.length) throw new Error(`refused, nothing is written:\n${p.refusals.map((m) => `- ${m}`).join('\n')}`)
   const hubChanged = Boolean(p?.writes.has(HUB))
   if (!p?.dropped.has(HUB)) lines.push(...linked)
@@ -281,11 +281,14 @@ export function connect({ path = '.', catalog, notesUrl, project, note, action, 
   const before = existed ? readFileSync(agents, 'utf8') : ''
   const list = (announced?.catalogs.length ? announced.catalogs : [linkTo]).map((c) => `\`${c}\``)
   const named = list.length === 1 ? `the changelog ${list[0]}` : `the changelogs ${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
+  const publisher = announced?.location === 'hub'
+    ? `the job \`${announced.job}\` of \`${HUB}\`, which the release workflow calls after the release is published, writes one announcement of the tag in each and keeps the links of the other channels of the release in it`
+    : `the job \`${announced?.job}\` of the release workflow writes one announcement of the tag in each after the release is published`
   const targets = announced?.kind === 'own'
     ? `The job \`${announced.job}\` is the project's own: the skill leaves it as it is and names the changelogs it announces in.`
     : `The job \`${CHANNEL}\` announces in every row of its list, \`strategy.matrix.include\`: add a row \`- { owner: <owner>, repo: <name> }\` to announce in one more changelog, delete its row to stop. Connect keeps the list and makes sure it holds \`${linkTo}\`, the changelog the other hubs link to: to stop announcing there, connect with another \`--catalog-repository\` first, then delete its row. Each row is a job of its own: a rerun of the failed jobs runs only the changelogs that failed again, and \`gh run rerun --job <job-id>\` one of them, its \`databaseId\` in \`gh run view <run-id> --json jobs\`.`
   const extra = previewArgs({ ...inputs }).map((a) => ` ${a}`).join('')
-  const fillBlock = (l) => l.replaceAll('<catalogs>', () => named).replaceAll('<catalog>', () => linkTo).replaceAll('<targets>', () => targets).replaceAll('<job>', () => announced?.job).replaceAll('<preview-args>', () => extra)
+  const fillBlock = (l) => l.replaceAll('<catalogs>', () => named).replaceAll('<publisher>', () => publisher).replaceAll('<catalog>', () => linkTo).replaceAll('<targets>', () => targets).replaceAll('<job>', () => announced?.job).replaceAll('<preview-args>', () => extra)
   const ours = OURS.filter((b) => announced || b.channel !== CHANNEL).map((b) => ({ ...b, lines: b.lines.map((l) => pinned(fillBlock(l), uses, v)) }))
   const r = insert(before, ours)
 

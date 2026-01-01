@@ -95,10 +95,18 @@ that proof, and neither rests on recognising a release command:
 - The job `changelog` is added only when no workflow names the action
   outside steps read for certain as `command: check` (or `link` in
   `cd.hub.yml`), the command read from the step's `with:` as the action
-  reads it: trimmed, empty or none being `publish`. A step read for certain
-  as `publish` in the release workflow is the project's own announcement:
-  named, and left. Any other mention, a comment too, goes to a person, and
-  so does a workflow it cannot read whole. The action's name is compared
+  reads it: trimmed, empty or none being `publish`. Connect recognizes one
+  managed `v1` publisher in either location: `# hub:publish:changelog v1`
+  in `.github/workflows/cd.hub.yml` (with `links`, keeping its repo
+  configuration in place) or `# hub:announce:changelog v1` in the release
+  workflow (kept in place without automatic relocation). A step read for
+  certain as `publish` in the release workflow is the project's own
+  announcement: named, and left. Duplicate publishers (both `cd.hub.yml`
+  and the release workflow, two regions, or two publish jobs), unmanaged
+  publish steps in `cd.hub.yml` outside `# hub:publish:changelog v1`, any
+  other mention (comments outside a managed region too), and any workflow
+  it cannot read whole go to a person (or refuse on malformed/duplicate
+  markers). The action's name is compared
   case aside. A step whose `catalog-repository` is exactly
   `${{ matrix.owner }}/${{ matrix.repo }}` announces in every row of its
   job's `strategy.matrix.include`: read only when the matrix holds nothing
@@ -168,14 +176,23 @@ case. It changes:
   of the channels. It gives the other hubs the facts of the announcement in
   `.hub-links/changelog.json`. The step `Merge the links` of an earlier
   skeleton is brought to the shared one, with its diff; a step of another
-  form refuses. The changelog publishes nothing through `cd.hub.yml`.
+  form refuses. When `cd.hub.yml` already holds a managed
+  `# hub:publish:changelog v1` region with job `changelog`, connect
+  recognizes it as the single changelog publisher (adding no duplicate
+  `# hub:announce:changelog v1` job to the release workflow) and preserves
+  its configuration in place (`needs: [ tag, links ]` or `needs: links`
+  with `inputs.tag`, `if:` conditions, destination rows, `notes-url`,
+  local `./` self-use, and custom inputs such as `kind`, `thumb`, or
+  `dry-run`), syncing only the action pin, explicitly changed shared
+  inputs, and any missing `--catalog-repository` row.
 - the release workflow (a push of tags), or a minimal `.github/workflows/cd.yml`
   ([templates/cd.yml](templates/cd.yml)) when there is none, whose job
   `release` checks the note (region `# hub:release:changelog v1`, brought to
   the pin and the inputs of every later run) and makes the GitHub release
   from it: the job
   `hub` after the job that releases ([templates/hub.job.yml](templates/hub.job.yml)),
-  and the job `changelog` (region `# hub:announce:changelog v1`,
+  and, when `cd.hub.yml` does not already hold `# hub:publish:changelog v1`,
+  the job `changelog` (region `# hub:announce:changelog v1`,
   [templates/announce.changelog.yml](templates/announce.changelog.yml)), which
   announces the release in every changelog of its list with a token of the
   GitHub App: the rows of `strategy.matrix.include`, `- { owner: <owner>,
@@ -336,11 +353,16 @@ Say them to the user when they matter:
    and an announcement already written stays as it is.
 2. An announcement holds facts, never the address of a page or a command:
    the changelog makes its pages from them and from its own `hugs.json`.
-3. The jobs `hub` and `changelog` both follow the job that releases and may
-   run at the same time. The job `changelog` passes no `links`, so its
-   announcement has no neighbours, whichever ends first; the job `links` of
-   `cd.hub.yml` gives the other hubs the link of the changelog, from the
-   note at the tag, and they keep it as their neighbour.
+3. In standalone release workflows (`# hub:announce:changelog v1`), the jobs
+   `hub` and `changelog` both follow the job that releases and may run at
+   the same time; the job `changelog` passes no `links`, so its announcement
+   has no neighbours, while `links` of `cd.hub.yml` gives the other hubs the
+   link of the changelog. In multi-channel `cd.hub.yml` workflows
+   (`# hub:publish:changelog v1`), the job `changelog` waits for `links` and
+   passes `needs.links.outputs.links` so its announcement keeps the links of
+   the other channels as neighbours; when `links` fails, it skips announcing
+   so an announcement is not written without links, while a single link step
+   with `continue-on-error: true` leaves only its own link out.
 4. A name belongs to one repository by its line in the changelog's
    `ownership.yml`: the first announcement claims a free name, and the
    changelog refuses an announcement of that name from another repository.

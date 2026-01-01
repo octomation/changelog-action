@@ -430,3 +430,98 @@ test('tagCommit peels an annotated tag to its commit and reads a lightweight one
     rmSync(remote, { recursive: true, force: true })
   }
 })
+
+test('a managed # hub:publish:changelog v1 job in cd.hub.yml is allowed, inherits notes-url and SHA pin, and an unmanaged job changelog is still refused', () => {
+  const pubBlock = `  # hub:publish:changelog v1
+  changelog:
+    name: Changelog (\${{ matrix.owner }}/\${{ matrix.repo }})
+    needs: [ tag, links ]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { owner: octolab, repo: changelog }
+          - { owner: octopot, repo: kamil.samigullin.info }
+    steps:
+      - uses: octomation/changelog-action@${RELEASED} # v0.2.0
+        with:
+          tag: \${{ needs.tag.outputs.tag }}
+          links: \${{ needs.links.outputs.links }}
+          token: \${{ steps.token.outputs.token }}
+          catalog-repository: \${{ matrix.owner }}/\${{ matrix.repo }}
+          notes-url: ${NOTES}
+  # /hub:publish:changelog
+`
+  const withManaged = hub('brew').replace('  # hub:publish end\n', `${pubBlock}  # hub:publish end\n`)
+  const root = repo({ '.github/workflows/cd.hub.yml': withManaged })
+  try {
+    const r = connect({ root, version: '0.2.0' })
+    assert.equal(r.status, 'added')
+    const out = read(root)
+    assert.ok(out.includes(`uses: octomation/changelog-action@${RELEASED} # v0.2.0\n`), 'keeps the SHA pin from # hub:publish:changelog v1 offline')
+    assert.ok(out.includes(`          notes-url: ${NOTES}\n`), 'inherits notes-url from # hub:publish:changelog v1')
+    assert.equal(connect({ root, version: '0.2.0' }).status, 'unchanged', 'second run is unchanged')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+
+  // an unmanaged job named changelog (outside # hub:publish:changelog v1) is still refused
+  const unmanaged = withManaged.replace('  # hub:publish:changelog v1\n', '').replace('  # /hub:publish:changelog\n', '')
+  const bad = repo({ '.github/workflows/cd.hub.yml': unmanaged })
+  try {
+    assert.throws(() => connect({ root: bad, version: '0.2.0' }), /--channel changelog is the name of a job/)
+    assert.equal(read(bad), unmanaged)
+  } finally {
+    rmSync(bad, { recursive: true, force: true })
+  }
+})
+
+test('offline connect preserves bare 40-char SHA and custom-comment SHA pins without downgrading to a tag', () => {
+  for (const [label, ref] of [
+    ['bare 40-char SHA', `octomation/changelog-action@${RELEASED}`],
+    ['custom-comment SHA', `octomation/changelog-action@${RELEASED} # pinned`],
+  ]) {
+    // 1. Inherited from # hub:publish:changelog v1 when no link region exists yet
+    const pubBlock = `  # hub:publish:changelog v1
+  changelog:
+    name: Changelog (\${{ matrix.owner }}/\${{ matrix.repo }})
+    needs: [ tag, links ]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { owner: octolab, repo: changelog }
+    steps:
+      - uses: ${ref}
+        with:
+          tag: \${{ needs.tag.outputs.tag }}
+          links: \${{ needs.links.outputs.links }}
+          token: \${{ steps.token.outputs.token }}
+          catalog-repository: \${{ matrix.owner }}/\${{ matrix.repo }}
+  # /hub:publish:changelog
+`
+    const root = repo({ '.github/workflows/cd.hub.yml': hub().replace('  # hub:publish end\n', `${pubBlock}  # hub:publish end\n`) })
+    try {
+      const r1 = connect({ root, version: '0.2.0' })
+      assert.equal(r1.status, 'added', label)
+      const text = read(root)
+      assert.ok(text.includes(`        uses: ${ref}\n`), `${label}: link region inherits immutable SHA`)
+      assert.doesNotMatch(text, /# pin: sha after release/, `${label}: never falls back to a tag`)
+      assert.equal(connect({ root, version: '0.2.0' }).status, 'unchanged', `${label}: second run is unchanged`)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+
+    // 2. Preserved directly when already in # hub:link:changelog v1
+    const linked = repo({ '.github/workflows/cd.hub.yml': hub().replace('# hub:links begin\n', `# hub:links begin\n${ours({ uses: ref, notesUrl: '' })}`) })
+    try {
+      const r = connect({ root: linked, version: '0.2.0' })
+      assert.equal(r.status, 'unchanged', `${label}: existing link SHA pin stays unchanged offline`)
+      assert.ok(read(linked).includes(`        uses: ${ref}\n`), label)
+    } finally {
+      rmSync(linked, { recursive: true, force: true })
+    }
+  }
+})

@@ -18,7 +18,7 @@
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
       - name: Check changelog
         if: ${{ !cancelled() && steps.changelog-note.outputs.tag != '' }}
-        uses: octomation/changelog-action@v0.6.0
+        uses: octomation/changelog-action@v0.6.1
         with:
           command: check
           event-file: ${{ github.event_path }}

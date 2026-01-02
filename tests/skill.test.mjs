@@ -96,6 +96,27 @@ const CATALOG = ['--catalog-repository', 'octolab/changelog']
 const rows = (text) => [...text.matchAll(/^ +- \{ owner: '?([^,']+)'?, repo: '?([^ ']+)'? \}$/gm)].map((m) => `${m[1]}/${m[2]}`)
 const NOTES = 'https://tool.example.org/changelog/{tag}/'
 
+// agy 1.6.5 trims surrounding whitespace after the front matter, then loads
+// at most 24,000 bytes. Keep internal line endings and count UTF-8 bytes.
+function checkSkillBody(text) {
+  const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text)
+  assert.ok(front, 'SKILL.md needs front matter')
+  const body = text.slice(front[0].length).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+  const bytes = Buffer.byteLength(body, 'utf8')
+  assert.ok(bytes <= 24_000, `SKILL.md body is ${bytes} UTF-8 bytes, Antigravity loads only 24000`)
+}
+
+test('SKILL.md: Antigravity loads the whole published skill', () => {
+  checkSkillBody(readFileSync(join(SKILL, 'SKILL.md'), 'utf8'))
+})
+
+test('SKILL.md: the Antigravity limit includes byte 24000 and excludes byte 24001', () => {
+  const header = '---\r\nname: example\r\n---\r\n\r\n'
+  const body = '📣'.repeat(5999) + '\r\né'
+  checkSkillBody(header + body + ' \n')
+  assert.throws(() => checkSkillBody(header + body + 'x\n'), /24001 UTF-8 bytes/)
+})
+
 test('SKILL.md: the frontmatter of the skills hub, and links that stay in the skill', () => {
   const text = readFileSync(join(SKILL, 'SKILL.md'), 'utf8')
   const front = /^---\n([\s\S]*?)\n---\n/.exec(text)[1]

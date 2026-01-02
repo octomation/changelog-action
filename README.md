@@ -8,14 +8,24 @@ The form is the contract of Hugs, number 1: one CUE package, `schema/` of [octol
 
 ## 🔌 Connect a project
 
-The skill [`skills/changelog-action`](skills/changelog-action/SKILL.md) connects a project in one run: it inserts the hubs' common block and the changelog block into `AGENTS.md`, writes the changelog link into `.github/workflows/cd.hub.yml` with `changelog-action connect`, adds the job `hub` and the job `changelog` that announces the release to the release workflow and the check of the newest note to CI, names what the people still have to do (the admission of the repository in `PUB_CHANGELOG`, the name in the changelog's `ownership.yml`), and prints the `preview` to run. Until the skills hub serves it, copy it from the tag with one command:
+Install the [connection skill](skills/changelog-action/SKILL.md) in Antigravity. Run the same command again to update it.
 
-```bash
-curl -sSfL https://github.com/octomation/changelog-action/archive/refs/tags/v0.6.0.tar.gz \
-  | tar -xz -C ~/.claude/skills --strip-components=2 changelog-action-0.6.0/skills/changelog-action
+```sh
+agy plugin install https://github.com/octolab/skills/tree/main/plugins/changelog-action
 ```
 
-then ask the agent to connect the project, or run `node ~/.claude/skills/changelog-action/scripts/connect.mjs --catalog-repository <owner/name>` in the repository: the changelog is required, the skill knows none of its own, and it is the one the other hubs link to. The job `changelog` announces in every row of its matrix, one `- { owner: <owner>, repo: <name> }` per changelog: to announce in another one too, such as the changelog of the maker's own site, add its row to the release workflow; to stop, delete it. Connect keeps the rows and adds the one of `--catalog-repository` when it is missing. The action has no command that revokes a project, so the skill has none either.
+For Codex, copy the skill from the release into `~/.agents/skills`. For Claude Code, set `skills_dir` to `"$HOME/.claude/skills"` instead.
+
+```bash
+skills_dir="$HOME/.agents/skills"
+mkdir -p "$skills_dir"
+curl -sSfL https://github.com/octomation/changelog-action/archive/refs/tags/v0.6.1.tar.gz \
+  | tar -xz -C "$skills_dir" --strip-components=2 changelog-action-0.6.1/skills/changelog-action
+```
+
+Ask the agent to connect the project and name the changelog the other hubs should link to. From a copy on disk you can also run `node "$skills_dir/changelog-action/scripts/connect.mjs" --catalog-repository <owner/name>` in the project.
+
+The skill updates `AGENTS.md`, the link in `.github/workflows/cd.hub.yml`, the release workflow and the CI check of the newest note. It keeps an existing managed publisher in `cd.hub.yml` or the release workflow, lists any work left for people and prints the preview command. Add a matrix row `- { owner: <owner>, repo: <name> }` to the `changelog` job per additional destination. Connect keeps the rows and adds the linked changelog if missing.
 
 ## 🚀 Announce from a project
 
@@ -57,7 +67,7 @@ jobs:
           owner: <owner of the changelog repository>
           repositories: <its name>
       - name: Announce the release
-        uses: octomation/changelog-action@v0.6.0
+        uses: octomation/changelog-action@v0.6.1
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: <owner>/<changelog repository>
@@ -105,7 +115,7 @@ Outputs:
 ```yaml
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.6.0
+  uses: octomation/changelog-action@v0.6.1
   with:
     command: check
     event-file: ${{ github.event_path }}
@@ -114,7 +124,7 @@ Outputs:
 # then: gh release create "$TAG" --title "${{ steps.note.outputs.title }}" --notes-file "${{ steps.note.outputs.body-file }}", through env
 ```
 
-The same check runs offline from the working copy, before the tag: `gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#v0.6.0 preview --repository-file - [--tag vX.Y.Z] [--notes-url URL]` prints the announcement the release would get and every warning, with the newest stable note by default.
+The same check runs offline from the working copy, before the tag: `gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#v0.6.1 preview --repository-file - [--tag vX.Y.Z] [--notes-url URL]` prints the announcement the release would get and every warning, with the newest stable note by default.
 
 ## 📋 What a project provides
 
@@ -138,7 +148,7 @@ A release may go into several showcases at once: install, brew, vanity, skills a
       # hub:link:changelog v1
       - name: Link changelog
         continue-on-error: true
-        uses: octomation/changelog-action@<sha> # v0.6.0
+        uses: octomation/changelog-action@<sha> # v0.6.1
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
@@ -150,7 +160,7 @@ A release may go into several showcases at once: install, brew, vanity, skills a
 
 The job collects the files of all channels into one JSON array with the step `Merge the links` that every action of the line shares (`jq -c -s '.'` over `.hub-links/*.json`; no file gives `[]`, a broken file fails the step), and passes it to every publication as the input `links`.
 
-`npx github:octomation/changelog-action#v0.6.0 connect --catalog-repository <owner>/<changelog repository> --notes-url https://<project site>/changelog/{tag}/` writes this region between `# hub:links begin` and `# hub:links end`, after the region of `brew` if there is one, else right after the begin marker. The changelog repository is named by whoever connects: the region keeps it, and connect never takes it from another workflow. `--project` names the project when its name in the changelog differs from the repository's. It takes `notes-url`, `project` and `note` from the region or from the announcement step of the release workflow when they are not given; without `notes-url` the region goes without it. The step pins the action by the commit of the tag of its own version, read with `git ls-remote` (an annotated tag peeled to its commit), as `@<sha> # vX.Y.Z`; `--pin <sha>` names the commit instead. Without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and prints a note; the next run with the network pins the commit. A second run changes nothing. A changed region is replaced whole, a newer one is left. Without `cd.hub.yml` it writes the file from the skeleton the hub actions' skills share, with this region only; the job `hub` of the release workflow that calls it comes with the skill of the first hub. The changelog publishes nothing through `cd.hub.yml`: the announcement stays in the release workflow. `--channel <name>` names the channel, `changelog` by default: the region `# hub:link:<name> v1` and the file `.hub-links/<name>.json`, so that one project links two changelog repositories; the names of the jobs of the workflow and of the other types (`install`, `brew`, `vanity`, `skills`) are refused. connect also brings the step `Merge the links` of the job `links` to the shared one: the earlier step, which collected an object by channel name, is replaced and the message says so; a step of another form is refused with its line.
+`npx github:octomation/changelog-action#v0.6.1 connect --catalog-repository <owner>/<changelog repository> --notes-url https://<project site>/changelog/{tag}/` writes this region between `# hub:links begin` and `# hub:links end`, after the region of `brew` if there is one, else right after the begin marker. The changelog repository is named by whoever connects: the region keeps it, and connect never takes it from another workflow. `--project` names the project when its name in the changelog differs from the repository's. It takes `notes-url`, `project` and `note` from the region or from the announcement step of the release workflow when they are not given; without `notes-url` the region goes without it. The step pins the action by the commit of the tag of its own version, read with `git ls-remote` (an annotated tag peeled to its commit), as `@<sha> # vX.Y.Z`; `--pin <sha>` names the commit instead. Without the network it keeps a commit the region pins already, else writes the tag with `# pin: sha after release` and prints a note; the next run with the network pins the commit. A second run changes nothing. A changed region is replaced whole, a newer one is left. Without `cd.hub.yml` it writes the file from the skeleton the hub actions' skills share, with this region only; the job `hub` of the release workflow that calls it comes with the skill of the first hub. The publisher can run in `# hub:publish:changelog v1` in `cd.hub.yml` with the links of the other channels, or in `# hub:announce:changelog v1` in the release workflow. `--channel <name>` names the channel, `changelog` by default. Each channel has its own region `# hub:link:<name> v1` and file `.hub-links/<name>.json`, so one project can link two changelog repositories. Names of jobs outside the matching publish region and the other channel types (`install`, `brew`, `vanity`, `skills`) are reserved. connect also brings the step `Merge the links` of the job `links` to the shared one: the earlier step, which collected an object by channel name, is replaced and the message says so; a step of another form is refused with its line.
 
 The link is one JSON object, `#ChangelogRef` of the contract:
 
@@ -202,7 +212,7 @@ A sample announcement, byte for byte as the action writes it:
     "page": null
   },
   "thumb": "2026-12-03-v0.1.1.png",
-  "written_by": "octomation/changelog-action@v0.6.0",
+  "written_by": "octomation/changelog-action@v0.6.1",
   "neighbors": [
     {
       "type": "brew",

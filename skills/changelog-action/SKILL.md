@@ -19,22 +19,19 @@ compatibility: >-
   network calls from explicit JSON inputs (--event-file or --repository-file).
 metadata:
   author: octomation
-  version: "0.6.0"
+  version: "0.6.1"
   tool: changelog-action
-  tool-version-range: ">=0.6.0 <0.7.0"
+  tool-version-range: ">=0.6.1 <0.7.0"
   summary: "Announces a project's releases in a changelog of Hugs: AGENTS.md blocks, the hub workflows and a preview of the announcement."
   platforms: macos linux
 ---
 
 # changelog-action
 
-This skill connects the repository in the working directory to a changelog,
-the showcase of Hugs of the type `changelog` that the user names, such as
-`octolab/changelog` behind changelog.octolab.org. On every stable release the
-release workflow writes one announcement of the tag into it,
-`history/<project>/<day>-<tag>.json` with the project's picture next to it,
-built from the release note, the picture and the repository's card. Nothing
-in the changelog is written by hand.
+Connect the current project to a Hugs changelog the user names, such as
+`octolab/changelog`. On each stable release the workflow writes
+`history/<project>/<day>-<tag>.json` and the project's picture to that
+repository. Leave the changelog itself to the workflow.
 
 ## 1. Connect
 
@@ -45,130 +42,85 @@ node <this skill>/scripts/connect.mjs --catalog-repository <owner/name> --dry-ru
 node <this skill>/scripts/connect.mjs --catalog-repository <owner/name> [--notes-url <https URL>]
 ```
 
-`--catalog-repository` is required: the changelog the other hubs link to. The skill knows none of its
-own: ask the user which one. The job `changelog` announces in every row of
-its list, `strategy.matrix.include` in the release workflow, one
-`- { owner: <owner>, repo: <name> }` per changelog: to announce in one more,
-such as the changelog of the maker's own site, add its row; to stop, delete
-it. Connect keeps the list as it is and makes sure it holds the changelog of
-`--catalog-repository`: a run with another one adds its row and keeps the
-row of the one before until a person deletes it. Inputs, only when needed: `--notes-url` (the page of the note
-on the project's site, `{tag}` for the tag), `--project` (the name in the
-changelog when it is not the repository name), `--note` (the note when it is
-not `docs/content/changelog/{tag}.md`). A second run without them keeps the
-values the region holds, or those of an announcement step of the workflows.
-`--no-workflow` changes `AGENTS.md` only, and its block names the workflows
-as they are: the rows of the job `changelog`, and the changelog the region
-of `cd.hub.yml` links to, which the report names when `--catalog-repository`
-differs; a job of pairs of steps keeps the block it has until a run with
-the workflows makes it the matrix; `--repo <dir>` runs on another checkout.
+Ask the user for `--catalog-repository` if missing. This is the changelog
+the other hubs link to. Connect adds it to `strategy.matrix.include` of the
+job `changelog` and keeps earlier destinations. To switch, connect the new
+one first, then remove the old row. Use `--repo <dir>` for another checkout.
 
-The link region is written by the action's own command, `changelog-action
-connect`, run with `npx` at the tag of this skill's version; `--action <dir>`
-runs a checkout of `octomation/changelog-action` instead, needed before the
-tag exists or without the network. It pins the action by the commit of its
-tag, `@<sha> # vX.Y.Z`, and the job, the check and the `npx` command of the
-block take the same pin. Without the network it keeps a commit already
-pinned, else writes the tag marked `# pin: sha after release`; run connect
-again with the network to pin the commit. A kept pin older than v0.6.0 has
-no zero-network `preview` with `--repository-file`: the block and the printed command
-then name it by the tag of this skill's version, and the script says so. A
-kept pin older than v0.3.0 reads only the earlier form of `PUB_CHANGELOG`,
-project name to id, and the gate of today refuses it: the script says so;
-connect again with the network before the next release. In the action's own
-repository everything calls it by path, `uses: ./`.
+Optional inputs are `--notes-url` (note URL with `{tag}`), `--project` (defaults
+to the repository name) and `--note` (defaults to
+`docs/content/changelog/{tag}.md`). If omitted, connect keeps values from
+the link region or an existing announcement step. `--no-workflow` updates
+only `AGENTS.md` to describe the actual workflows. It reports conflicting
+inputs and keeps the existing block for a legacy job with paired steps
+until the next run without `--no-workflow` migrates it to a matrix.
 
-Everything is planned on a copy first: a refusal, such as markers that are
-not one pair or a region met twice, writes nothing at all and exits with 1,
-the reason told with its line.
+### Pins
 
-The workflows are read for certain or not at all, and the script writes
-what could compete only on proof that nothing competes. Two rules give
-that proof, and neither rests on recognising a release command:
+The skill runs `changelog-action connect` via `npx` at this skill's version
+to write the link region. Before the tag exists or offline, pass
+`--action <dir>` for a checkout of `octomation/changelog-action`. In the
+action's own repository, workflows use `uses: ./`.
 
-- The minimal `cd.yml` is written only when every workflow is read for
-  certain and none can run on a push of a tag. A workflow can when it has
-  `create`, `workflow_run`, or a `push` with no filter, with `tags` or
-  `tags-ignore` of any content, or with paths only; only a `push` limited
-  by `branches` or `branches-ignore` certainly cannot. A workflow whose
-  `tags` take `vX.Y.Z` is the release workflow instead, and gets the jobs.
-- The job `changelog` is added only when no workflow names the action
-  outside steps read for certain as `command: check` (or `link` in
-  `cd.hub.yml`), the command read from the step's `with:` as the action
-  reads it: trimmed, empty or none being `publish`. Connect recognizes one
-  managed `v1` publisher in either location: `# hub:publish:changelog v1`
-  in `.github/workflows/cd.hub.yml` (with `links`, keeping its repo
-  configuration in place) or `# hub:announce:changelog v1` in the release
-  workflow (kept in place without automatic relocation). A step read for
-  certain as `publish` in the release workflow is the project's own
-  announcement: named, and left. Duplicate publishers (both `cd.hub.yml`
-  and the release workflow, two regions, or two publish jobs), unmanaged
-  publish steps in `cd.hub.yml` outside `# hub:publish:changelog v1`, any
-  other mention (comments outside a managed region too), and any workflow
-  it cannot read whole go to a person (or refuse on malformed/duplicate
-  markers). The action's name is compared
-  case aside. A step whose `catalog-repository` is exactly
-  `${{ matrix.owner }}/${{ matrix.repo }}` announces in every row of its
-  job's `strategy.matrix.include`: read only when the matrix holds nothing
-  but `include`, a block list whose every row is `{ owner, repo }`, a value
-  YAML would read as a number, a boolean or null quoted. Any other
-  expression, a dynamic matrix, another axis or another row goes to a
-  person.
+The job, check and preview command share the link's pin to the tag commit
+(`@<sha> # vX.Y.Z`). Offline, connect keeps a pinned commit or writes the
+tag with `# pin: sha after release`. Run it online again before release.
+Pins older than v0.6.0 lack offline `preview --repository-file`, so preview
+uses the skill's tag instead. Pins older than v0.3.0 also require the old
+project-to-id gate and fail with today's `PUB_CHANGELOG`.
 
-A workflow is read whole or not at all: a carriage return without a line
-feed, a control character, or anything the reader does not take, such as
-a backslash in a double-quoted value, leaves the whole file unread, and
-`cd.hub.yml` counts in the first rule like any other. Connect re-reads what
-it is about to write; a file that does not come out well-formed is left
-untouched and named.
+### Review the plan
 
-Then, where `actionlint` is there (`CHANGELOG_ACTIONLINT`, else `PATH`;
-an empty `CHANGELOG_ACTIONLINT` turns it off), connect lints the files it
-would write, as planned and as they are, each set in a temporary git
-repository with the workflows and local actions they call, `shellcheck`
-and `pyflakes` only when they are on `PATH`; a diagnostic the planned
-files have and the files as they are have not, by file, kind and message,
-leaves the file untouched and named. A dry run lints too. When the report
-says `workflows: not linted`, run actionlint on the workflows before the
-commit and show the user what it finds.
+Connect plans on a copy. Invalid or duplicate markers can cause a refusal
+(exit 1) with a line number and no writes. Exit 3 means it wrote independent
+changes and listed the rest under `Needs a person`. Show the user each file
+and line, resolve the issues and rerun. Independent changes can include the
+link, `hub:presentation`, job `hub`, a release check and CI, even in the same
+files. An unresolved announcement blocks a competing job and the
+`hub:changelog` block that describes it.
 
-What it cannot settle goes under `Needs a person`, each with its file and
-line, and the script exits with 3. Show that list to the user; once it is
-settled, run the script again. Exit 3 still writes the parts that do not
-depend on what is left, in the same files too: the region of `cd.hub.yml`,
-the block `hub:presentation`, the job `hub` and the region
-`hub:release:changelog` of a release workflow whose job that releases is
-found for certain, CI with its check, and a `ci.hub.yml` or `cd.yml` the
-rules allow. It never writes the job `changelog` next to what it could not
-settle, nor the block `hub:changelog` while the announcement is left to a
-person, as that block names the job that announces. Well-formed means: read
-for certain, no key twice, job ids and the step ids of a job unique case
-aside, a job with one of `steps` and `uses`, a step with one of `run` and
-`uses`, no cycle in the `needs` of the jobs, every job and step outside the regions of this skill kept with its
-keys, every reference in the text the skill writes resolved with no
-exemption, and no reference outside it left without its target more often
-than before (`needs:` entries, `needs.<job>.outputs.<name>`, `steps.<id>`,
-`inputs.<name>`, and `secrets.<NAME>` where `workflow_call` declares its
-secrets, read from expressions only, `${{ }}` and a bare `if:`, never from
-a script, a name or a comment); the output of a job that calls a local workflow is
-one that workflow, as planned, declares in `on.workflow_call.outputs`, and
-what cannot be told, such as the outputs of a remote workflow, does not
-resolve. A region the project edited to add an id that
-something else in the file names, anywhere and in any case, is left to a
-person. What the skill writes relies on an interface the project may have
-edited only as the planned files declare it: the job `hub` is added, and
-a new call of `cd.hub.yml` written, only when the planned `cd.hub.yml`
-runs on `workflow_call` with an input `tag` of type `string` and no other
-required input (a default does not stand in for one), and its secrets are
-undeclared or a mapping, which `secrets: inherit` passes whole; otherwise
-the call is left to a person with the line of `cd.hub.yml`. Across the
-workflows, two checks run when they apply: when
-it writes a new `cd.yml`, no other workflow, as planned, can run on a push
-of a tag; when it adds or replaces the job `changelog`, that job is the
-one announcement. An existing release workflow and a project's own
-announcement are left as they are, and are not checked that way. A new
-file is never written over an existing one whose name differs only in
-case. It changes:
+- Connect creates a minimal `cd.yml` only if it can read every workflow,
+  including `cd.hub.yml`, and none can run on a tag push. It treats
+  `create`, `workflow_run` and every `push` except a branches-only push as
+  possible triggers. A workflow whose tags take `vX.Y.Z` is a release
+  workflow.
+- Connect adds a publisher only if every mention of the action is a
+  verified `command: check` or a `link` in `cd.hub.yml`. The name is
+  case-insensitive. Trimmed empty or missing commands mean `publish`.
+  It keeps a single managed publisher in place. Duplicate publishers,
+  unmanaged publication in `cd.hub.yml`, ambiguous mentions (even comments
+  outside managed regions) and unreadable workflows need a person.
+- A destination of `${{ matrix.owner }}/${{ matrix.repo }}` requires a
+  matrix with only `include`, a block list of `{ owner, repo }` pairs.
+  Quote values YAML treats as numbers, booleans or null. Other expressions,
+  dynamic matrices, extra axes or other row shapes need a person.
+
+Connect re-reads each planned workflow and leaves a failing file untouched.
+It requires unique keys and case-insensitively unique job and step ids,
+acyclic `needs`, exactly one of `steps` or `uses` per job and one of `run`
+or `uses` per step. It keeps existing jobs, steps and their keys outside
+managed regions. It flags hand-added ids referenced elsewhere in the file
+in any case and avoids new filenames differing only in case.
+
+New references must resolve and existing ones must lose no targets. Checks
+cover `needs:`, job outputs, steps, inputs and declared `workflow_call`
+secrets in expressions (`${{ }}` and bare `if:`). Local workflow outputs
+come from the planned `on.workflow_call.outputs`. Unknown outputs, including
+remote ones, cannot resolve. A new call of `cd.hub.yml` requires a
+`workflow_call` string input `tag`, no other required input even with a
+default, and undeclared secrets or a mapping for `secrets: inherit`. Connect
+rechecks the plan for competing tag triggers when creating `cd.yml` and for
+competing announcements when adding or replacing the job.
+
+Connect runs `actionlint` on existing and planned files in temporary git
+repositories with local actions, even on a dry run. It uses
+`CHANGELOG_ACTIONLINT` or `PATH` (empty variable disables it), and
+`shellcheck` and `pyflakes` when available. A new diagnostic by file, kind
+and message leaves that file untouched. If the report says
+`workflows: not linted`, run actionlint before committing and show the
+user its findings.
+
+### What changes
 
 - `.github/workflows/cd.hub.yml`, the workflow of all hubs, from the skeleton
   of the hubs when there is none: the step `Link changelog` (region
@@ -185,51 +137,32 @@ case. It changes:
   local `./` self-use, and custom inputs such as `kind`, `thumb`, or
   `dry-run`), syncing only the action pin, explicitly changed shared
   inputs, and any missing `--catalog-repository` row.
-- the release workflow (a push of tags), or a minimal `.github/workflows/cd.yml`
-  ([templates/cd.yml](templates/cd.yml)) when there is none, whose job
-  `release` checks the note (region `# hub:release:changelog v1`, brought to
-  the pin and the inputs of every later run) and makes the GitHub release
-  from it: the job
-  `hub` after the job that releases ([templates/hub.job.yml](templates/hub.job.yml)),
-  and, when `cd.hub.yml` does not already hold `# hub:publish:changelog v1`,
-  the job `changelog` (region `# hub:announce:changelog v1`,
-  [templates/announce.changelog.yml](templates/announce.changelog.yml)), which
-  announces the release in every changelog of its list with a token of the
-  GitHub App: the rows of `strategy.matrix.include`, `- { owner: <owner>,
-  repo: <name> }` each, one job per row with `fail-fast: false`, so that one
-  changelog that refuses stops no other and is rerun on its own. A person adds a
-  row to announce in one more changelog and deletes one to stop. The row of
-  the changelog the other hubs link to stays: to stop announcing there,
-  connect with another `--catalog-repository` first, then delete it. A
-  matrix needs a row: an empty list is left to a person, who puts a row
-  back; connect
-  keeps the rows, in their order and case aside once each, and adds the
-  changelog of `--catalog-repository` at the end when it is missing. Only
-  the rows of the job `changelog` count: a step of the region that names a
-  changelog of its own instead of the row, or another job of the region
-  that announces, is left to a person. A region
-  whose job is a pair of steps per changelog, as v0.3 wrote it, becomes the
-  matrix with the same changelogs. A
-  workflow that takes a `tag` by hand on `workflow_dispatch` also announces
-  that tag on a dispatch from `main`. The job that releases is the one job
-  with a step of its own that makes the release (GoReleaser or a GitHub
-  release), read with comment lines aside, and only when no other job of
-  the workflow could publish instead: one that can write contents (its
-  permissions, else the workflow's) and runs a script, a program or an
-  action the skill does not know. Otherwise, or when a job calls a
-  workflow that may release, the jobs are left to a person. An existing
-  job that calls `./.github/workflows/cd.hub.yml`, under any id, is the job
-  `hub`: it is kept, none is added, and one that calls it otherwise than
-  the template is named for a person. Any other mention of `cd.hub.yml` in
-  a workflow, comments and the rows of the job `changelog` aside (a
-  changelog repository may bear the name), such as a call from a workflow
-  the release calls, leaves the job `hub` to a person. A job that
-  already announces with the action outside the region is the project's
-  own: it is named, left as it is, and no second job is added; the block
-  names that job and the changelogs it announces in. A boolean `dry-run` input of
-  `workflow_dispatch` is passed to every announcement; a `dry-run` of
-  another type leaves the job to a person. Job ids are compared case
-  aside, as GitHub compares them.
+- In the release workflow, [job `hub`](templates/hub.job.yml) follows the
+  release. Without a managed publisher in `cd.hub.yml`, connect adds the
+  [`changelog` job](templates/announce.changelog.yml) in
+  `# hub:announce:changelog v1`. If no release workflow exists and the
+  checks above pass, [templates/cd.yml](templates/cd.yml) checks the note
+  in `# hub:release:changelog v1` and creates the GitHub release from it.
+  Later runs update the check's pin and inputs.
+- The announcement uses a GitHub App token for each matrix row
+  (`- { owner: <owner>, repo: <name> }`). With `fail-fast: false`, jobs
+  run and retry independently. Connect migrates v0.3's paired steps to
+  the matrix, keeps destinations in order once each (case-insensitive)
+  and appends a missing linked changelog. Restore a row if the matrix is
+  empty. A step bypassing the row or a second publisher needs a person.
+  A manual `workflow_dispatch` from `main` with a `tag` also announces it.
+  A boolean `dry-run` input passes through to each announcement. Other
+  types need a person.
+- Connect must find one job that creates a release directly (GoReleaser
+  or GitHub release, ignoring comments). A called workflow that might
+  release, or another job with contents write access that runs a script,
+  program or unknown action, leaves the jobs to a person. Permissions
+  come from the job or, by default, its workflow.
+- An existing call to `./.github/workflows/cd.hub.yml` under any job id
+  stays in place. Connect flags calls that differ from the template and
+  other mentions of `cd.hub.yml` (except comments and destination rows).
+  A project's own announcement outside the managed region in the release
+  workflow stays in place too. The block names that job and its destinations.
 - The announcement asks of the tag what the minimal `cd.yml` does not check:
   an annotated tag `vX.Y.Z`, signed with a key GitHub verifies, on the
   commit the workflow runs on. A release made from a lightweight or
@@ -251,21 +184,19 @@ case. It changes:
   Outside the blocks `og.png` becomes `thumb.png`, shown as a diff; a size or
   check of the picture that disagrees is named, never changed.
 
-The inputs `notes-url`, `project` and `note` are the same in the link, the
-job, the check and the `preview` command of the block: connect takes them
-from the link region. `--no-workflow` keeps the pin and the inputs of the
-region as it is: when `cd.hub.yml` holds the link region, a `--project`,
-`--notes-url` or `--note` that says otherwise is named in the report and
-not taken. Show the user the
-diff of every file it changed, and tell them what the script lists for
-people: the secrets `OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY` of
-the GitHub App installed on each changelog with Contents: write and Variables:
-read; the admission of the repository, by its id, in the gate `PUB_CHANGELOG`
-of each changelog's organization by an owner: one key per repository,
-`{"<repository id>": "owner/repo"}`, whatever projects it announces, none when
-it is admitted already; and the project's name in each changelog's
-`ownership.yml`, which the first announcement claims when it is free. Never
-read, print or write the value of a secret or of `PUB_CHANGELOG`.
+Check that the link, job, CI and preview share `notes-url`, `project` and
+`note` from the link region. Show the user every diff and what remains
+for people to arrange.
+
+- Install the GitHub App on each changelog with Contents write and
+  Variables read. It needs `OCTOLAB_RELEASER_CLIENT_ID` and
+  `OCTOLAB_RELEASER_KEY`.
+- An owner of each changelog's organization admits the repository once
+  in `PUB_CHANGELOG`, keyed by id (`{"<repository id>": "owner/repo"}`)
+  for all its projects. The first announcement claims a free name in
+  each changelog's `ownership.yml`.
+
+Never read, print or write the value of a secret or of `PUB_CHANGELOG`.
 
 ## 2. Preview the announcement
 
@@ -273,7 +204,7 @@ read, print or write the value of a secret or of `PUB_CHANGELOG`.
 connection; run it with the tag of the next release once its note is written:
 
 ```sh
-gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#v0.6.0 preview --tag vX.Y.Z --repository-file - [--notes-url <https URL>] [--project <name>] [--note <path>]
+gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#v0.6.1 preview --tag vX.Y.Z --repository-file - [--notes-url <https URL>] [--project <name>] [--note <path>]
 ```
 
 Without `--tag` it takes the newest stable note. It runs `command: check` of
@@ -341,8 +272,8 @@ announcement but its `ownership.yml` has no line for the name (claiming it in
 a commit of its own) or names an earlier `owner/repo` for this repository's id
 (rewriting the label in a commit of its own, `decision: unchanged`,
 `changed: true`).
-Running the `Hubs` workflow by hand sends the link to the other hubs again; it
-does not announce.
+A manual `Hubs` run sends the link again. It also announces the release
+when `cd.hub.yml` holds the publisher and its conditions allow the run.
 
 ## 4. Promises and trade-offs
 
@@ -386,23 +317,10 @@ frees none of its names.
 
 ## Limits
 
-The class of what the skill cannot promise, first:
-
-- It reads the workflows with its own reader, a subset of YAML, not with
-  the reader of GitHub: what that reader takes and this one does not is
-  left to a person, and some rare form both take differently may still
-  pass.
-- It writes only on positive proof, and checks what it is about to write
-  against the invariants above; its own output is well-formed, or not
-  written.
-- Without actionlint the skill's own checks are all that stands between a
-  region edited by hand and a workflow GitHub refuses.
-- It cannot know what scripts and third-party actions do. It sees the
-  release commands written in the workflow; a release made by a script it
-  cannot see may get the wrong `needs`, unless the job that runs the
-  script can write contents, in which case the jobs are left to a person.
-
-In detail:
+Connect sees release commands in workflows. A script or third-party action
+can hide a release and lead to the wrong `needs`. A script with permission
+to write contents leaves the jobs to a person. The YAML reader can differ
+from GitHub's, and without actionlint only connect's own checks run.
 
 - The workflows are read with a small subset of YAML: block mappings and
   sequences, one-line flow collections, plain values (over several lines
@@ -423,10 +341,9 @@ In detail:
 - The markers `# hub:check begin`/`end` and the region
   `hub:release:changelog` are written into only when they stand between
   the steps of a job, at the column of its dashes.
-- The regions are written whole: a hand edit inside them, such as `thumb`
-  or `kind` of the announcement, goes on the next run; the rows of the
-  matrix of the job `changelog` are the one exception. Keep such inputs
-  outside the markers.
+- Hand edits inside regenerated regions are lost on the next run, except
+  for matrix rows. Keep custom inputs outside those regions. Connect edits
+  an existing `hub:publish:changelog` job in place as described above.
 - A matrix holds at most 256 jobs: the job `changelog` announces in at most
   256 changelogs; with more rows it is left to a person.
 - A workflow the skill writes keeps CRLF line ends, the new lines too;
@@ -453,4 +370,4 @@ In detail:
   a changelog repository.
 - Running the script again changes nothing; that is the way to see if the
   blocks and the regions are current.
-- The announcement happens in the release workflow, not from here.
+- Let the project's release or hub workflow announce the release.

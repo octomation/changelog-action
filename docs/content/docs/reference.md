@@ -6,7 +6,7 @@ description: The reference of changelog-action — every input and output of act
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/changelog-action@v0.6.0
+- uses: octomation/changelog-action@v0.6.1
   with:
     token: ${{ steps.changelog.outputs.token }}
     catalog-repository: <owner>/<changelog repository>
@@ -59,7 +59,7 @@ Before the release exists, and before the tag is locked by it, a project checks 
   with: { persist-credentials: false }
 - name: Check the note and the picture
   id: note
-  uses: octomation/changelog-action@v0.6.0
+  uses: octomation/changelog-action@v0.6.1
   with:
     command: check
     event-file: ${{ github.event_path }}
@@ -83,7 +83,7 @@ In the job `links` of `cd.hub.yml`, from a checkout of the tag, `link` gives the
 ```yaml
 - name: Link changelog
   continue-on-error: true
-  uses: octomation/changelog-action@v0.6.0
+  uses: octomation/changelog-action@v0.6.1
   with:
     command: link
     tag: ${{ needs.tag.outputs.tag }}
@@ -122,7 +122,7 @@ chore(changelog): announce <project> <tag>
 <slogan>
 
 Source: <owner>/<repo>@<sha>
-Written-by: octomation/changelog-action@v0.6.0
+Written-by: octomation/changelog-action@v0.6.1
 ```
 
 One commit on `main` of the changelog repository, signed by GitHub, with `history/<project>/<day>-<tag>.json` and, when there is a picture, `history/<project>/<day>-<tag>.png`. When the publication claims the name, or rewrites the label of its line, the commit writes `ownership.yml` too, and its body says so in a line before `Source:`.
@@ -161,13 +161,13 @@ The check reads no organization variable: `PUB_CHANGELOG` admits a repository to
 A publisher writes the region of the changelog into its `cd.hub.yml` with the package; see [the link for the neighbours](/hubs/).
 
 ```sh
-npx github:octomation/changelog-action#v0.6.0 connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
+npx github:octomation/changelog-action#v0.6.1 connect --catalog-repository OWNER/REPO [--root DIR] [--channel NAME] [--project NAME] [--notes-url URL] [--note PATH] [--pin SHA]
 ```
 
 | Flag | What it is |
 |:--|:--|
 | `--root DIR` | The root of the project: the file is `DIR/.github/workflows/cd.hub.yml`. The current directory by default. |
-| `--channel NAME` | The name of the channel, `[a-z0-9-]+`, `changelog` by default: the region `# hub:link:NAME v1` and the file `.hub-links/NAME.json`. A second name links a second changelog repository. The names of the jobs of the workflow and `install`, `brew`, `vanity`, `skills` are refused. |
+| `--channel NAME` | The name of the channel, `[a-z0-9-]+`, `changelog` by default: the region `# hub:link:NAME v1` and the file `.hub-links/NAME.json`. A second name links a second changelog repository. Names of jobs outside the matching `# hub:publish:NAME v1` region and the channel types `install`, `brew`, `vanity`, `skills` are reserved. |
 | `--catalog-repository OWNER/REPO` | The changelog repository of the link; the region's own by default, never taken from another workflow. Required when the region has none. |
 | `--project NAME` | The `project` of the step, when the project's name in the changelog differs from the repository's; the region's own, or the one of the announcement step in the release workflow, by default. |
 | `--notes-url URL` | The `notes-url` of the step; the region's own, or the one of the announcement step in the release workflow, by default. Without one the step goes without it. |
@@ -184,7 +184,7 @@ npx github:octomation/changelog-action#v0.6.0 connect --catalog-repository OWNER
 A project checks the announcement of its next release from its working copy, before the tag, with zero network calls: `command: check` of the action from the command line. The skill of the action prints this command with the inputs of the connection.
 
 ```sh
-gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#v0.6.0 preview --repository-file - [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]
+gh api repos/<owner>/<name> | npx --yes github:octomation/changelog-action#v0.6.1 preview --repository-file - [--root DIR] [--tag vX.Y.Z] [--repository OWNER/NAME] [--project NAME] [--note PATH] [--thumb PATH] [--kind KIND] [--notes-url URL]
 ```
 
 | Flag | What it is |
